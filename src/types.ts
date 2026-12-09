@@ -1,0 +1,45 @@
+// Domeinmodel van een Teams-aanvraag. Komt overeen met Dataverse-tabel zs_teamsaanvraag.
+
+export type StatusKey =
+  | 'nieuw'
+  | 'inBehandeling'
+  | 'goedgekeurd'
+  | 'aangemaakt'
+  | 'vrijgegeven'
+  | 'afgewezen'
+
+export interface Persoon {
+  naam: string
+  email: string
+}
+
+export interface Kanaal {
+  naam: string
+  omschrijving?: string
+  prive?: boolean
+}
+
+export interface Aanvraag {
+  id: string
+  nummer?: string
+  typeTeam: number
+  naam: string
+  omschrijving?: string
+  afdeling: number
+  verantwoordelijke: Persoon
+  thema: number
+  eigenaren: Persoon[]
+  kanalen: Kanaal[]
+  status: StatusKey
+  beoordelingsnotitie?: string
+  teamUrl?: string
+  aanvragerNaam?: string
+  aanvragerEmail?: string
+  aangemaaktOp: string
+  gewijzigdOp: string
+}
+
+export type NieuweAanvraag = Pick<
+  Aanvraag,
+  'typeTeam' | 'naam' | 'omschrijving' | 'afdeling' | 'verantwoordelijke' | 'thema' | 'eigenaren' | 'kanalen'
+>
