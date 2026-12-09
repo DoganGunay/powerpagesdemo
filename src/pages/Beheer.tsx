@@ -1,0 +1,211 @@
+import { useMemo, useState, type DragEvent } from 'react'
+import { Link } from 'react-router-dom'
+import { Icon, TYPE_ICON } from '../components/Icon'
+import { AFDELINGEN, BORD_KOLOMMEN, STATUSSEN, TYPE_TEAM, label, statusDef } from '../data/options'
+import { aanvraagService } from '../services/aanvraagService'
+import { initials } from '../services/auth'
+import { formatRelatief, useAanvragen } from '../hooks'
+import type { Aanvraag, StatusKey } from '../types'
+
+const KOLOMMEN: StatusKey[] = [...BORD_KOLOMMEN, 'afgewezen']
+
+export default function Beheer() {
+  const { items, setItems, loading, error, refresh } = useAanvragen(false)
+  const [zoek, setZoek] = useState('')
+  const [type, setType] = useState('')
+  const [afdeling, setAfdeling] = useState('')
+  const [sleepId, setSleepId] = useState<string | null>(null)
+  const [over, setOver] = useState<StatusKey | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  const [afwijzen, setAfwijzen] = useState<{ aanvraag: Aanvraag; notitie: string } | null>(null)
+
+  const gefilterd = useMemo(
+    () =>
+      items.filter(
+        (a) =>
+          (!zoek || `${a.naam} ${a.nummer} ${a.aanvragerNaam}`.toLowerCase().includes(zoek.toLowerCase())) &&
+          (!type || a.typeTeam === Number(type)) &&
+          (!afdeling || a.afdeling === Number(afdeling)),
+      ),
+    [items, zoek, type, afdeling],
+  )
+
+  const melding = (tekst: string) => {
+    setToast(tekst)
+    window.setTimeout(() => setToast(null), 3000)
+  }
+
+  const verplaats = async (a: Aanvraag, status: StatusKey, notitie?: string) => {
+    if (a.status === status) return
+    if (status === 'afgewezen' && notitie === undefined) {
+      setAfwijzen({ aanvraag: a, notitie: a.beoordelingsnotitie ?? '' })
+      return
+    }
+    const vorige = items
+    setItems((xs) => xs.map((x) => (x.id === a.id ? { ...x, status } : x)))
+    try {
+      await aanvraagService.wijzigStatus(a.id, status, notitie)
+      melding(
+        status === 'goedgekeurd'
+          ? `${a.naam} goedgekeurd. Het team wordt nu aangemaakt.`
+          : `${a.naam} staat nu op "${statusDef(status).label}".`,
+      )
+      refresh()
+    } catch (e) {
+      setItems(vorige)
+      melding(`Status wijzigen mislukt: ${(e as Error).message}`)
+    }
+  }
+
+  const onDrop = (e: DragEvent, status: StatusKey) => {
+    e.preventDefault()
+    const id = e.dataTransfer.getData('text/plain') || sleepId
+    const a = items.find((x) => x.id === id)
+    setOver(null)
+    setSleepId(null)
+    if (a) verplaats(a, status)
+  }
+
+  const openstaand = items.filter((a) => a.status === 'nieuw').length
+
+  return (
+    <div className="container-wide">
+      <div className="section-head" style={{ marginTop: 0 }}>
+        <div>
+          <h1 style={{ margin: 0 }}>Aanvragen beoordelen</h1>
+          <p className="muted" style={{ margin: 0 }}>
+            Sleep een kaart naar de volgende stap of open de aanvraag om deze te controleren.
+            {openstaand > 0 && <> Er {openstaand === 1 ? 'wacht 1 nieuwe aanvraag' : `wachten ${openstaand} nieuwe aanvragen`}.</>}
+          </p>
+        </div>
+      </div>
+
+      <div className="board-toolbar">
+        <label className="sr-only" htmlFor="zoek">Zoeken</label>
+        <input id="zoek" className="input" placeholder="Zoek op naam, nummer of aanvrager" value={zoek} onChange={(e) => setZoek(e.target.value)} style={{ minWidth: 280 }} />
+        <label className="sr-only" htmlFor="ftype">Type team</label>
+        <select id="ftype" className="select" value={type} onChange={(e) => setType(e.target.value)}>
+          <option value="">Alle typen</option>
+          {TYPE_TEAM.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+        <label className="sr-only" htmlFor="fafd">Afdeling</label>
+        <select id="fafd" className="select" value={afdeling} onChange={(e) => setAfdeling(e.target.value)}>
+          <option value="">Alle afdelingen</option>
+          {AFDELINGEN.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+        <span className="spacer" />
+        <span className="muted small">{gefilterd.length} aanvragen</span>
+      </div>
+
+      {error && <div className="alert alert-error" style={{ marginBottom: 16 }}>{error}</div>}
+
+      <div className="board">
+        {KOLOMMEN.map((key) => {
+          const def = statusDef(key)
+          const kaarten = gefilterd.filter((a) => a.status === key)
+          return (
+            <section
+              key={key}
+              className={`column ${key === 'afgewezen' ? 'afgewezen' : ''} ${over === key ? 'drop-target' : ''}`}
+              style={{ ['--col' as string]: `var(--s-${key})` }}
+              aria-label={def.label}
+              onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (over !== key) setOver(key) }}
+              onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null) }}
+              onDrop={(e) => onDrop(e, key)}
+            >
+              <div className="column-head">
+                <span className="stripe" />
+                <span className="name">{def.label}</span>
+                <span className="count">{kaarten.length}</span>
+              </div>
+              <div className="column-hint">
+                {def.automatisch ? <><Icon name="bolt" size={12} /> Gezet door achtergrondproces</> : def.uitleg}
+              </div>
+              <div className="column-body">
+                {loading && <div className="muted small" style={{ padding: 8 }}>Laden…</div>}
+                {kaarten.map((a) => (
+                  <KanbanKaart
+                    key={a.id}
+                    a={a}
+                    dragging={sleepId === a.id}
+                    onDragStart={(e) => { e.dataTransfer.setData('text/plain', a.id); e.dataTransfer.effectAllowed = 'move'; setSleepId(a.id) }}
+                    onDragEnd={() => { setSleepId(null); setOver(null) }}
+                    onStatus={(s) => verplaats(a, s)}
+                  />
+                ))}
+                {!loading && !kaarten.length && <div className="muted small" style={{ padding: '18px 6px', textAlign: 'center' }}>Geen aanvragen</div>}
+              </div>
+            </section>
+          )
+        })}
+      </div>
+
+      {afwijzen && (
+        <div role="dialog" aria-modal="true" aria-labelledby="afw-titel"
+          style={{ position: 'fixed', inset: 0, background: 'rgba(18,38,58,0.4)', display: 'grid', placeItems: 'center', zIndex: 60 }}>
+          <div className="card" style={{ width: 'min(520px, 92vw)' }}>
+            <div className="card-head"><h3 id="afw-titel">Aanvraag afwijzen</h3></div>
+            <div className="card-body stack">
+              <p style={{ margin: 0 }}>Waarom wordt <strong>{afwijzen.aanvraag.naam}</strong> afgewezen? De aanvrager ziet deze toelichting.</p>
+              <textarea className="textarea" autoFocus value={afwijzen.notitie}
+                onChange={(e) => setAfwijzen({ ...afwijzen, notitie: e.target.value })} />
+            </div>
+            <div className="wizard-foot">
+              <button className="btn" onClick={() => setAfwijzen(null)}>Annuleren</button>
+              <span className="spacer" />
+              <button className="btn btn-danger" disabled={!afwijzen.notitie.trim()}
+                onClick={() => { verplaats(afwijzen.aanvraag, 'afgewezen', afwijzen.notitie.trim()); setAfwijzen(null) }}>
+                Afwijzen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  )
+}
+
+function KanbanKaart({
+  a, dragging, onDragStart, onDragEnd, onStatus,
+}: {
+  a: Aanvraag
+  dragging: boolean
+  onDragStart: (e: DragEvent) => void
+  onDragEnd: () => void
+  onStatus: (s: StatusKey) => void
+}) {
+  return (
+    <article className={`kcard ${dragging ? 'dragging' : ''}`} draggable onDragStart={onDragStart} onDragEnd={onDragEnd}>
+      <div className="row" style={{ gap: 6 }}>
+        <span className="k-num">{a.nummer}</span>
+        <span className="spacer" />
+        <span className="muted" title={label(TYPE_TEAM, a.typeTeam)}><Icon name={TYPE_ICON[a.typeTeam]} size={16} /></span>
+      </div>
+      <Link className="k-title" to={`/aanvragen/${a.id}`} draggable={false}>{a.naam}</Link>
+      <div className="k-meta">
+        <span className="tag">{label(TYPE_TEAM, a.typeTeam)}</span>
+        <span className="tag">{label(AFDELINGEN, a.afdeling)}</span>
+      </div>
+      {a.status === 'goedgekeurd' && (
+        <span className="processing"><span className="spinner" /> Team wordt aangemaakt…</span>
+      )}
+      {a.status === 'aangemaakt' && a.teamUrl && (
+        <a className="small" href={a.teamUrl} target="_blank" rel="noreferrer">Team controleren <Icon name="external" size={12} /></a>
+      )}
+      <div className="k-foot">
+        <span>{formatRelatief(a.aangemaaktOp)}</span>
+        <span className="owners" title={a.eigenaren.map((e) => e.naam).join(', ')}>
+          {a.eigenaren.slice(0, 3).map((e, i) => (
+            <span key={e.email} className="avatar sm" style={{ marginLeft: i ? -6 : 0, border: '2px solid #fff' }}>{initials(e.naam)}</span>
+          ))}
+        </span>
+      </div>
+      <label className="sr-only" htmlFor={`st-${a.id}`}>Status van {a.naam}</label>
+      <select id={`st-${a.id}`} value={a.status} onChange={(e) => onStatus(e.target.value as StatusKey)}>
+        {STATUSSEN.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+      </select>
+    </article>
+  )
+}

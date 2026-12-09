@@ -1,0 +1,242 @@
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Icon } from '../components/Icon'
+import { StatusBadge } from '../components/StatusBadge'
+import { AFDELINGEN, BORD_KOLOMMEN, STATUSSEN, THEMAS, TYPE_TEAM, label, statusDef } from '../data/options'
+import { aanvraagService } from '../services/aanvraagService'
+import { getCurrentUser, initials, isInformatiebeheerder } from '../services/auth'
+import { formatDatum } from '../hooks'
+import type { Aanvraag, StatusKey } from '../types'
+
+function Tijdlijn({ status }: { status: StatusKey }) {
+  const afgewezen = status === 'afgewezen'
+  const huidig = BORD_KOLOMMEN.indexOf(status)
+  return (
+    <ol className="timeline">
+      {BORD_KOLOMMEN.map((key, i) => {
+        const cls = afgewezen ? (i === 0 ? 'done' : 'todo') : i < huidig || (i === huidig && key === 'vrijgegeven') ? 'done' : i === huidig ? 'current' : 'todo'
+        return (
+          <li key={key} className={cls}>
+            <span className="tdot">{cls === 'done' && <Icon name="check" size={12} />}</span>
+            <span>
+              <span className="tl">{statusDef(key).label}</span>
+              {i === huidig && <span className="ts" style={{ display: 'block' }}>{statusDef(key).uitleg}</span>}
+            </span>
+          </li>
+        )
+      })}
+      {afgewezen && (
+        <li className="rejected">
+          <span className="tdot"><Icon name="x" size={12} /></span>
+          <span><span className="tl">Afgewezen</span><span className="ts" style={{ display: 'block' }}>{statusDef('afgewezen').uitleg}</span></span>
+        </li>
+      )}
+    </ol>
+  )
+}
+
+export default function AanvraagDetail() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const beheerder = isInformatiebeheerder(getCurrentUser())
+  const [a, setA] = useState<Aanvraag | null>(null)
+  const [concept, setConcept] = useState<Aanvraag | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [bezig, setBezig] = useState(false)
+  const [melding, setMelding] = useState<{ type: 'ok' | 'error'; tekst: string } | null>(null)
+
+  useEffect(() => {
+    const laad = () =>
+      aanvraagService.ophalen(id!).then((r) => {
+        setA(r)
+        setConcept(r)
+        setLoading(false)
+      })
+    laad()
+    window.addEventListener('aanvragen-gewijzigd', laad)
+    return () => window.removeEventListener('aanvragen-gewijzigd', laad)
+  }, [id])
+
+  if (loading) return <div className="container"><div className="empty">Laden…</div></div>
+  if (!a || !concept) return <div className="container"><div className="card"><div className="empty">Aanvraag niet gevonden.</div></div></div>
+
+  const set = <K extends keyof Aanvraag>(k: K, v: Aanvraag[K]) => setConcept({ ...concept, [k]: v })
+  const gewijzigd = JSON.stringify(a) !== JSON.stringify(concept)
+
+  const opslaan = async () => {
+    setBezig(true)
+    setMelding(null)
+    try {
+      const { status, ...velden } = concept
+      await aanvraagService.bijwerken(a.id, velden)
+      if (status !== a.status) await aanvraagService.wijzigStatus(a.id, status, concept.beoordelingsnotitie)
+      const nieuw = await aanvraagService.ophalen(a.id)
+      setA(nieuw)
+      setConcept(nieuw)
+      setMelding({
+        type: 'ok',
+        tekst: status === 'goedgekeurd' && status !== a.status ? 'Goedgekeurd. Het achtergrondproces maakt het team nu aan.' : 'Wijzigingen opgeslagen.',
+      })
+    } catch (e) {
+      setMelding({ type: 'error', tekst: (e as Error).message })
+    } finally {
+      setBezig(false)
+    }
+  }
+
+  const Readonly = (
+    <div className="summary">
+      <dl>
+        <dt>Type team</dt><dd>{label(TYPE_TEAM, a.typeTeam)}</dd>
+        <dt>Naam van het team</dt><dd>{a.naam}</dd>
+        {a.omschrijving && (<><dt>Omschrijving</dt><dd>{a.omschrijving}</dd></>)}
+        <dt>Afdeling</dt><dd>{label(AFDELINGEN, a.afdeling)}</dd>
+        <dt>Thema</dt><dd>{label(THEMAS, a.thema)}</dd>
+        <dt>Verantwoordelijke</dt><dd>{a.verantwoordelijke.naam} <span className="muted">({a.verantwoordelijke.email})</span></dd>
+        <dt>Eigenaren</dt>
+        <dd><div className="chips">{a.eigenaren.map((p) => <span className="chip" key={p.email}><span className="avatar sm">{initials(p.naam)}</span>{p.naam}</span>)}</div></dd>
+        <dt>Kanalen</dt>
+        <dd><div className="chips"><span className="tag"># Algemeen</span>{a.kanalen.map((k) => <span className="tag" key={k.naam}># {k.naam}{k.prive ? ' (privé)' : ''}</span>)}</div></dd>
+      </dl>
+    </div>
+  )
+
+  const Bewerken = (
+    <div className="stack" style={{ gap: 18 }}>
+      <div className="grid-2">
+        <div className="field">
+          <label htmlFor="d-type">Type team</label>
+          <select id="d-type" className="select" value={concept.typeTeam} onChange={(e) => set('typeTeam', Number(e.target.value))}>
+            {TYPE_TEAM.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="d-naam">Naam van het team</label>
+          <input id="d-naam" className="input" value={concept.naam} onChange={(e) => set('naam', e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="d-afd">Afdeling</label>
+          <select id="d-afd" className="select" value={concept.afdeling} onChange={(e) => set('afdeling', Number(e.target.value))}>
+            {AFDELINGEN.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="d-thema">Thema</label>
+          <select id="d-thema" className="select" value={concept.thema} onChange={(e) => set('thema', Number(e.target.value))}>
+            {THEMAS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="d-vn">Verantwoordelijke</label>
+          <input id="d-vn" className="input" value={concept.verantwoordelijke.naam}
+            onChange={(e) => set('verantwoordelijke', { ...concept.verantwoordelijke, naam: e.target.value })} />
+        </div>
+        <div className="field">
+          <label htmlFor="d-ve">E-mail verantwoordelijke</label>
+          <input id="d-ve" className="input" value={concept.verantwoordelijke.email}
+            onChange={(e) => set('verantwoordelijke', { ...concept.verantwoordelijke, email: e.target.value })} />
+        </div>
+      </div>
+      <div className="field">
+        <label htmlFor="d-oms">Omschrijving</label>
+        <textarea id="d-oms" className="textarea" value={concept.omschrijving ?? ''} onChange={(e) => set('omschrijving', e.target.value)} />
+      </div>
+      <div className="field">
+        <span className="field-label">Eigenaren</span>
+        <div className="chips">
+          {concept.eigenaren.map((p) => (
+            <span className="chip" key={p.email}>
+              <span className="avatar sm">{initials(p.naam)}</span>{p.naam} <span className="muted small">{p.email}</span>
+              <button type="button" aria-label={`${p.naam} verwijderen`} onClick={() => set('eigenaren', concept.eigenaren.filter((x) => x !== p))}><Icon name="x" size={14} /></button>
+            </span>
+          ))}
+        </div>
+        {concept.eigenaren.length < 2 && <span className="error">Minder dan twee eigenaren opgegeven.</span>}
+      </div>
+      <div className="field">
+        <span className="field-label">Kanalen</span>
+        <div className="chips">
+          <span className="tag"># Algemeen</span>
+          {concept.kanalen.map((k) => (
+            <span className="chip" key={k.naam} style={{ paddingLeft: 10 }}>
+              # {k.naam}{k.prive ? ' (privé)' : ''}
+              <button type="button" aria-label={`Kanaal ${k.naam} verwijderen`} onClick={() => set('kanalen', concept.kanalen.filter((x) => x !== k))}><Icon name="x" size={14} /></button>
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+
+  return (
+    <div className="container">
+      <button className="btn btn-ghost btn-sm" onClick={() => navigate(-1)} style={{ marginBottom: 12 }}>
+        <Icon name="arrowLeft" size={16} /> Terug
+      </button>
+      <div className="row" style={{ marginBottom: 20 }}>
+        <div>
+          <span className="muted small">{a.nummer} · ingediend {formatDatum(a.aangemaaktOp)}{a.aanvragerNaam && ` door ${a.aanvragerNaam}`}</span>
+          <h1 style={{ margin: '4px 0 0' }}>{a.naam}</h1>
+        </div>
+        <span className="spacer" />
+        <StatusBadge status={a.status} />
+      </div>
+
+      {melding && <div className={`alert alert-${melding.type}`} style={{ marginBottom: 16 }}>{melding.tekst}</div>}
+
+      <div className="detail-grid">
+        <div className="card">
+          <div className="card-head"><h2>Gegevens aanvraag</h2></div>
+          <div className="card-body">{beheerder ? Bewerken : Readonly}</div>
+        </div>
+
+        <aside className="stack">
+          {beheerder && (
+            <div className="card">
+              <div className="card-head"><h3>Beoordeling</h3></div>
+              <div className="card-body stack">
+                <div className="field">
+                  <label htmlFor="d-status">Status</label>
+                  <select id="d-status" className="select" value={concept.status} onChange={(e) => set('status', e.target.value as StatusKey)}>
+                    {STATUSSEN.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+                  </select>
+                  <span className="hint">{statusDef(concept.status).uitleg}</span>
+                </div>
+                <div className="field">
+                  <label htmlFor="d-notitie">Toelichting voor de aanvrager</label>
+                  <textarea id="d-notitie" className="textarea" value={concept.beoordelingsnotitie ?? ''}
+                    onChange={(e) => set('beoordelingsnotitie', e.target.value)} />
+                </div>
+                <button className="btn btn-primary" disabled={!gewijzigd || bezig || (concept.status === 'afgewezen' && !concept.beoordelingsnotitie?.trim())} onClick={opslaan}>
+                  {bezig && <span className="spinner" />} Opslaan
+                </button>
+                {gewijzigd && <button className="btn btn-ghost btn-sm" onClick={() => setConcept(a)}>Wijzigingen ongedaan maken</button>}
+              </div>
+            </div>
+          )}
+
+          <div className="card">
+            <div className="card-head"><h3>Voortgang</h3></div>
+            <div className="card-body">
+              <Tijdlijn status={a.status} />
+              {a.status === 'goedgekeurd' && <span className="processing"><span className="spinner" /> Team wordt aangemaakt…</span>}
+              {a.teamUrl && (a.status === 'vrijgegeven' || (beheerder && a.status === 'aangemaakt')) && (
+                <a className="btn btn-teams" href={a.teamUrl} target="_blank" rel="noreferrer" style={{ marginTop: 8, width: '100%' }}>
+                  <Icon name="teams" /> Openen in Teams
+                </a>
+              )}
+            </div>
+          </div>
+
+          {!beheerder && a.beoordelingsnotitie && (
+            <div className={`alert ${a.status === 'afgewezen' ? 'alert-error' : 'alert-info'}`}>
+              <Icon name="info" />
+              <div><strong>Toelichting informatiebeheer</strong><br />{a.beoordelingsnotitie}</div>
+            </div>
+          )}
+          {beheerder && <Link to="/beheer" className="btn btn-ghost btn-sm"><Icon name="board" size={16} /> Naar het bord</Link>}
+        </aside>
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,217 @@
+// Toegang tot Teams-aanvragen. Binnen Power Pages gaat dit via de Web API naar Dataverse;
+// lokaal (npm run dev) draait een demo-opslag in localStorage met voorbeelddata.
+import type { Aanvraag, NieuweAanvraag, StatusKey } from '../types'
+import { STATUSSEN, statusDef, statusFromValue } from '../data/options'
+import { getCurrentUser, isPowerPages, displayName } from './auth'
+import { odataUrl, powerPagesFetch } from './powerPagesApi'
+import { DEMO_AANVRAGEN } from '../data/demoData'
+
+export interface AanvraagService {
+  lijst(filter?: { alleenEigen?: boolean }): Promise<Aanvraag[]>
+  ophalen(id: string): Promise<Aanvraag | null>
+  indienen(aanvraag: NieuweAanvraag): Promise<string>
+  wijzigStatus(id: string, status: StatusKey, notitie?: string): Promise<void>
+  bijwerken(id: string, velden: Partial<Aanvraag>): Promise<void>
+}
+
+// ── Dataverse (Power Pages Web API) ─────────────────────────────────────────
+
+export const ENTITY_SET = 'zs_teamsaanvraags'
+
+const KOLOMMEN = [
+  'zs_teamsaanvraagid',
+  'zs_nummer',
+  'zs_naam',
+  'zs_typeteam',
+  'zs_omschrijving',
+  'zs_afdeling',
+  'zs_verantwoordelijkenaam',
+  'zs_verantwoordelijkeemail',
+  'zs_thema',
+  'zs_eigenaren',
+  'zs_kanalen',
+  'zs_status',
+  'zs_beoordelingsnotitie',
+  'zs_teamurl',
+  'zs_aanvragernaam',
+  'zs_aanvrageremail',
+  'createdon',
+  'modifiedon',
+]
+
+type Row = Record<string, unknown>
+
+const parseJson = <T>(value: unknown, fallback: T): T => {
+  try {
+    return typeof value === 'string' && value ? (JSON.parse(value) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+const fromRow = (r: Row): Aanvraag => ({
+  id: r.zs_teamsaanvraagid as string,
+  nummer: (r.zs_nummer as string) ?? undefined,
+  naam: r.zs_naam as string,
+  typeTeam: r.zs_typeteam as number,
+  omschrijving: (r.zs_omschrijving as string) ?? undefined,
+  afdeling: r.zs_afdeling as number,
+  verantwoordelijke: {
+    naam: (r.zs_verantwoordelijkenaam as string) ?? '',
+    email: (r.zs_verantwoordelijkeemail as string) ?? '',
+  },
+  thema: r.zs_thema as number,
+  eigenaren: parseJson(r.zs_eigenaren, []),
+  kanalen: parseJson(r.zs_kanalen, []),
+  status: statusFromValue(r.zs_status as number),
+  beoordelingsnotitie: (r.zs_beoordelingsnotitie as string) ?? undefined,
+  teamUrl: (r.zs_teamurl as string) ?? undefined,
+  aanvragerNaam: (r.zs_aanvragernaam as string) ?? undefined,
+  aanvragerEmail: (r.zs_aanvrageremail as string) ?? undefined,
+  aangemaaktOp: r.createdon as string,
+  gewijzigdOp: r.modifiedon as string,
+})
+
+const toRow = (a: Partial<Aanvraag>): Row => {
+  const row: Row = {}
+  if (a.naam !== undefined) row.zs_naam = a.naam
+  if (a.typeTeam !== undefined) row.zs_typeteam = a.typeTeam
+  if (a.omschrijving !== undefined) row.zs_omschrijving = a.omschrijving
+  if (a.afdeling !== undefined) row.zs_afdeling = a.afdeling
+  if (a.verantwoordelijke) {
+    row.zs_verantwoordelijkenaam = a.verantwoordelijke.naam
+    row.zs_verantwoordelijkeemail = a.verantwoordelijke.email
+  }
+  if (a.thema !== undefined) row.zs_thema = a.thema
+  if (a.eigenaren) row.zs_eigenaren = JSON.stringify(a.eigenaren)
+  if (a.kanalen) row.zs_kanalen = JSON.stringify(a.kanalen)
+  if (a.status) row.zs_status = statusDef(a.status).value
+  if (a.beoordelingsnotitie !== undefined) row.zs_beoordelingsnotitie = a.beoordelingsnotitie
+  if (a.teamUrl !== undefined) row.zs_teamurl = a.teamUrl
+  return row
+}
+
+const dataverseService: AanvraagService = {
+  async lijst(filter) {
+    const user = getCurrentUser()
+    const query: Record<string, string | undefined> = {
+      $select: KOLOMMEN.join(','),
+      $orderby: 'createdon desc',
+    }
+    // Tabelmachtigingen bepalen wat iemand mag zien; dit filter is alleen voor de weergave.
+    if (filter?.alleenEigen && user?.contactId) query.$filter = `_zs_aanvrager_value eq ${user.contactId}`
+    const res = await powerPagesFetch<{ value: Row[] }>(odataUrl(ENTITY_SET, query))
+    return (res?.value ?? []).map(fromRow)
+  },
+  async ophalen(id) {
+    const res = await powerPagesFetch<Row>(odataUrl(`${ENTITY_SET}(${id})`, { $select: KOLOMMEN.join(',') }))
+    return res ? fromRow(res) : null
+  },
+  async indienen(aanvraag) {
+    const user = getCurrentUser()
+    const row = toRow({ ...aanvraag, status: 'nieuw' })
+    if (user) {
+      row.zs_aanvragernaam = displayName(user)
+      row.zs_aanvrageremail = user.email ?? user.userName
+      if (user.contactId) row['zs_Aanvrager@odata.bind'] = `/contacts(${user.contactId})`
+    }
+    const res = await powerPagesFetch<{ id: string }>(`/_api/${ENTITY_SET}`, {
+      method: 'POST',
+      body: JSON.stringify(row),
+    })
+    return res?.id ?? ''
+  },
+  async wijzigStatus(id, status, notitie) {
+    await dataverseService.bijwerken(id, { status, ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}) })
+  },
+  async bijwerken(id, velden) {
+    await powerPagesFetch(`/_api/${ENTITY_SET}(${id})`, { method: 'PATCH', body: JSON.stringify(toRow(velden)) })
+  },
+}
+
+// ── Demo-opslag (lokaal) ────────────────────────────────────────────────────
+
+const STORE_KEY = 'demo-aanvragen-v1'
+
+const load = (): Aanvraag[] => {
+  const raw = localStorage.getItem(STORE_KEY)
+  if (raw) return JSON.parse(raw) as Aanvraag[]
+  localStorage.setItem(STORE_KEY, JSON.stringify(DEMO_AANVRAGEN))
+  return structuredClone(DEMO_AANVRAGEN)
+}
+const save = (items: Aanvraag[]) => localStorage.setItem(STORE_KEY, JSON.stringify(items))
+const delay = () => new Promise((r) => setTimeout(r, 150))
+
+export const resetDemoData = () => {
+  localStorage.removeItem(STORE_KEY)
+  window.location.reload()
+}
+
+const slug = (naam: string) =>
+  naam
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '')
+
+/** Bootst de Logic App na: na goedkeuring wordt het team na enkele seconden "aangemaakt". */
+const simuleerAchtergrondproces = (id: string) => {
+  window.setTimeout(() => {
+    const items = load()
+    const item = items.find((a) => a.id === id)
+    if (!item || item.status !== 'goedgekeurd') return
+    item.status = 'aangemaakt'
+    item.teamUrl = `https://teams.microsoft.com/l/team/demo-${slug(item.naam)}`
+    item.gewijzigdOp = new Date().toISOString()
+    save(items)
+    window.dispatchEvent(new CustomEvent('aanvragen-gewijzigd'))
+  }, 6000)
+}
+
+const demoService: AanvraagService = {
+  async lijst(filter) {
+    await delay()
+    const user = getCurrentUser()
+    const items = load()
+    return filter?.alleenEigen ? items.filter((a) => a.aanvragerEmail === user?.email) : items
+  },
+  async ophalen(id) {
+    await delay()
+    return load().find((a) => a.id === id) ?? null
+  },
+  async indienen(aanvraag) {
+    await delay()
+    const user = getCurrentUser()
+    const items = load()
+    const now = new Date().toISOString()
+    const nr = 1000 + items.length + 1
+    const nieuw: Aanvraag = {
+      ...aanvraag,
+      id: crypto.randomUUID(),
+      nummer: `TA-${nr}`,
+      status: 'nieuw',
+      aanvragerNaam: user ? displayName(user) : undefined,
+      aanvragerEmail: user?.email,
+      aangemaaktOp: now,
+      gewijzigdOp: now,
+    }
+    save([nieuw, ...items])
+    return nieuw.id
+  },
+  async wijzigStatus(id, status, notitie) {
+    await demoService.bijwerken(id, { status, ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}) })
+    if (status === 'goedgekeurd') simuleerAchtergrondproces(id)
+  },
+  async bijwerken(id, velden) {
+    await delay()
+    const items = load()
+    const item = items.find((a) => a.id === id)
+    if (!item) throw new Error('Aanvraag niet gevonden')
+    Object.assign(item, velden, { gewijzigdOp: new Date().toISOString() })
+    save(items)
+  },
+}
+
+export const aanvraagService: AanvraagService = isPowerPages() ? dataverseService : demoService
+
+export const STATUS_VOLGORDE = STATUSSEN.map((s) => s.key)
