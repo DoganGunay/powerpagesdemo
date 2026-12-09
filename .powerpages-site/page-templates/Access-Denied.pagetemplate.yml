@@ -1,0 +1,6 @@
+entityname: adx_webpage
+id: 25ddf8db-388d-435f-a8e0-6acec67fcfa9
+isdefault: false
+name: Access Denied
+rewriteurl: ~/Pages/AccessDenied.aspx
+usewebsiteheaderandfooter: true
