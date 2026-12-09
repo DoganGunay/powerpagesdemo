@@ -17,7 +17,20 @@ const solution = solutionIdx > -1 ? process.argv[solutionIdx + 1] : undefined
 
 const token = execSync(`az account get-access-token --resource ${url} --query accessToken -o tsv`).toString().trim()
 const api = `${url}/api/data/v9.2`
-const LCID = 1043 // Nederlands; gebruik 1033 als je omgeving alleen Engels heeft
+// Labels worden aangemaakt in de basistaal van de omgeving (bijv. 1033 Engels, 1043 Nederlands).
+// Overschrijven kan met DATAVERSE_LCID.
+const LCID = Number(process.env.DATAVERSE_LCID) || (await basistaal())
+
+async function basistaal() {
+  const res = await fetch(`${api}/organizations?$select=languagecode`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+  })
+  if (!res.ok) throw new Error(`Basistaal ophalen mislukt: ${res.status} ${await res.text()}`)
+  const code = Number((await res.json()).value?.[0]?.languagecode)
+  if (!code) throw new Error('Basistaal van de omgeving niet gevonden; zet DATAVERSE_LCID.')
+  console.log(`Basistaal omgeving: ${code}`)
+  return code
+}
 
 const lbl = (text) => ({
   '@odata.type': 'Microsoft.Dynamics.CRM.Label',
