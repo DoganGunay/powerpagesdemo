@@ -144,7 +144,7 @@ const dataverseService: AanvraagService = {
       const huidig = await dataverseService.ophalen(id)
       if (huidig && !isBewerkbaar(huidig.status)) throw new Error(`De aanvraag staat op "${statusDef(huidig.status).label}" en kan niet meer worden gewijzigd.`)
     }
-    await powerPagesFetch(`/_api/${ENTITY_SET}(${id})`, { method: 'PATCH', body: JSON.stringify(toRow(velden)) })
+    await powerPagesFetch(`/_api/${ENTITY_SET}(${id})`, { method: 'PATCH', body: JSON.stringify(toRow(rest)) })
   },
 }
 
