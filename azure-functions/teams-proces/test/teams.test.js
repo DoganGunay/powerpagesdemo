@@ -337,3 +337,16 @@ test('bepaalEigenaren zoekt op mailadres als het e-mailadres geen UPN is', async
   const r = await stappen.bepaalEigenaren([{ naam: 'Ilse', upn: 'ilse@zaans.nl' }])
   assert.deepEqual(r, { eigenaren: [{ naam: 'Ilse', entraId: IB1 }], nietGevonden: [] })
 })
+
+test('aanmaken: oud resultaat (lijst) van bepaalInformatiebeheerders werkt nog bij replay', () => {
+  const { uitvoer } = draai(maakAanmaakOrchestratie, leesAanvraag(rij()), {
+    bepaalInformatiebeheerders: () => [{ naam: 'IB1', entraId: IB1 }],
+    bepaalEigenaren: () => ({ eigenaren: [{ naam: 'IB1', entraId: IB1 }], nietGevonden: [] }),
+    startTeam: () => ({ teamId: 'T1' }),
+    haalKanalenOp: () => [],
+    maakKanaal: () => ({ id: 'K1' }),
+    voegKanaalEigenaarToe: () => true,
+    teamGegevens: () => ({ teamId: 'T1', teamUrl: 'u' }),
+  })
+  assert.equal(uitvoer.gelukt, true)
+})

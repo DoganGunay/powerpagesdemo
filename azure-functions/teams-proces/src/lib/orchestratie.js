@@ -56,7 +56,10 @@ export const maakAanmaakOrchestratie = (retry) =>
 
     try {
       zet('Informatiebeheerders opzoeken')
-      const { personen: kandidaten, zonderEmail } = yield doe('bepaalInformatiebeheerders')
+      // Oudere versies gaven een lijst terug; bij replay van een lopende orchestratie kan die nog voorkomen.
+      const resultaat = yield doe('bepaalInformatiebeheerders')
+      const kandidaten = Array.isArray(resultaat) ? resultaat : (resultaat?.personen ?? [])
+      const zonderEmail = Array.isArray(resultaat) ? [] : (resultaat?.zonderEmail ?? [])
       for (const n of zonderEmail) waarschuwingen.push(`Informatiebeheerder overgeslagen: ${n} (contactpersoon zonder e-mailadres)`)
       if (!kandidaten.length)
         throw new Error('Geen informatiebeheerders gevonden: wijs in Power Pages de webrol Informatiebeheerder toe')
