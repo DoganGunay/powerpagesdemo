@@ -1,0 +1,247 @@
+// node --test test/  (geen Azure of Graph nodig: Graph wordt nagebootst)
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { leesAanvraag, kanaalNaam, teamBeschrijving, InvoerFout, leesPersonenLijst, STATUS_VRIJGEGEVEN } from '../src/lib/aanvraag.js'
+import { deps } from '../src/lib/graph.js'
+import * as stappen from '../src/lib/stappen.js'
+import { maakAanmaakOrchestratie, maakVrijgeefOrchestratie, ACTIVITEITEN, MAX_CONTROLES } from '../src/lib/orchestratie.js'
+
+const ID = '11111111-2222-3333-4444-555555555555'
+const E1 = 'aaaaaaaa-0000-0000-0000-000000000001'
+const E2 = 'aaaaaaaa-0000-0000-0000-000000000002'
+
+const rij = (extra = {}) => ({
+  zs_teamsaanvraagid: ID,
+  zs_nummer: 'TA-0007',
+  zs_naam: 'PRJ - EPD-migratie',
+  zs_omschrijving: 'Migratie van het EPD',
+  zs_status: 100000002,
+  zs_eigenaren: JSON.stringify([
+    { naam: 'Anna', email: 'anna@zaans.nl', entraId: E1 },
+    { naam: 'Bram', email: 'Bram@zaans.nl' },
+    { naam: 'Anna dubbel', email: 'x@zaans.nl', entraId: E1.toUpperCase() },
+  ]),
+  zs_kanalen: JSON.stringify([
+    { naam: 'Algemeen' },
+    { naam: 'Planning & Overleg', omschrijving: 'Planning' },
+    { naam: 'Directie', prive: true },
+    { naam: 'planning - overleg' },
+  ]),
+  ...extra,
+})
+
+test('leesAanvraag normaliseert eigenaren en kanalen', () => {
+  const a = leesAanvraag(rij())
+  assert.equal(a.kenmerk, 'TA-0007')
+  assert.deepEqual(a.eigenaren.map((e) => e.entraId ?? e.upn), [E1, 'bram@zaans.nl'])
+  assert.deepEqual(a.kanalen, [
+    { naam: 'Planning - Overleg', omschrijving: 'Planning', prive: false },
+    { naam: 'Directie', omschrijving: undefined, prive: true },
+  ])
+})
+
+test('leesAanvraag weigert foute invoer', () => {
+  assert.throws(() => leesAanvraag(rij({ zs_teamsaanvraagid: 'x' })), InvoerFout)
+  assert.throws(() => leesAanvraag(rij({ zs_naam: ' ' })), InvoerFout)
+  assert.throws(() => leesAanvraag(rij({ zs_status: 100000001 })), InvoerFout)
+  assert.throws(() => leesAanvraag(rij({ zs_eigenaren: '[]' })), InvoerFout)
+  assert.throws(() => leesAanvraag(rij({ zs_kanalen: '{kapot' })), InvoerFout)
+})
+
+test('kanaalNaam volgt de Teams-regels', () => {
+  assert.equal(kanaalNaam('_Q1/Q2: "plan"?.'), 'Q1-Q2- -plan')
+  assert.equal(kanaalNaam('a'.repeat(80)).length, 50)
+})
+
+test('teamBeschrijving blijft onder 1024 tekens en eindigt op het kenmerk', () => {
+  const b = teamBeschrijving({ omschrijving: 'x'.repeat(2000), kenmerk: 'TA-0007' })
+  assert.ok(b.length <= 1024)
+  assert.ok(b.endsWith('(Teams-aanvraag TA-0007)'))
+})
+
+// --- Graph nabootsen ---
+const nepGraph = (routes) => {
+  const aanroepen = []
+  deps.haalToken = async () => 'token'
+  deps.fetch = async (url, init) => {
+    const pad = decodeURIComponent(url.replace('https://graph.microsoft.com/v1.0', ''))
+    const body = init.body ? JSON.parse(init.body) : undefined
+    aanroepen.push({ methode: init.method, pad, body })
+    const route = routes.find(([m, re]) => m === init.method && re.test(pad))
+    if (!route) return new Response(JSON.stringify({ error: { message: `geen route ${pad}` } }), { status: 500 })
+    const [status, json, headers] = route[2](pad, body)
+    return new Response(json === undefined ? null : JSON.stringify(json), { status, headers })
+  }
+  return aanroepen
+}
+
+test('startTeam stuurt één eigenaar mee en geeft de operatie terug', async () => {
+  const aanroepen = nepGraph([
+    ['GET', /^\/groups\?/, () => [200, { value: [] }]],
+    ['POST', /^\/teams$/, () => [202, undefined, { Location: "/teams('T1')/operations('O1')" }]],
+  ])
+  const r = await stappen.startTeam({ aanvraag: leesAanvraag(rij()), eigenaar: { entraId: E1 } })
+  assert.equal(r.operatie, "https://graph.microsoft.com/v1.0/teams('T1')/operations('O1')")
+  const post = aanroepen.find((a) => a.methode === 'POST').body
+  assert.equal(post.members.length, 1)
+  assert.equal(post.members[0]['user@odata.bind'], `https://graph.microsoft.com/v1.0/users('${E1}')`)
+  assert.equal(post.visibility, 'private')
+  assert.match(post.description, /Teams-aanvraag TA-0007/)
+})
+
+test('startTeam hergebruikt het eigen team en weigert een vreemd team met dezelfde naam', async () => {
+  nepGraph([['GET', /^\/groups\?/, () => [200, { value: [{ id: 'G1', description: 'x (Teams-aanvraag TA-0007)', resourceProvisioningOptions: ['Team'] }] }]]])
+  assert.deepEqual(await stappen.startTeam({ aanvraag: leesAanvraag(rij()), eigenaar: { entraId: E1 } }), { teamId: 'G1' })
+  nepGraph([['GET', /^\/groups\?/, () => [200, { value: [{ id: 'G2', description: 'iets anders', resourceProvisioningOptions: ['Team'] }] }]]])
+  await assert.rejects(stappen.startTeam({ aanvraag: leesAanvraag(rij()), eigenaar: { entraId: E1 } }), /al een ander team/)
+})
+
+test('bepaalEigenaren zoekt UPN op en meldt onbekende en uitgeschakelde accounts', async () => {
+  nepGraph([
+    ['GET', new RegExp(`^/users/${E1}`), () => [200, { id: E1, displayName: 'Anna', accountEnabled: true }]],
+    ['GET', /^\/users\/bram@zaans\.nl/, () => [200, { id: E2, displayName: 'Bram', accountEnabled: false }]],
+    ['GET', /^\/users\/c@zaans\.nl/, () => [404, { error: { message: 'niet gevonden' } }]],
+  ])
+  const a = leesAanvraag(rij({ zs_eigenaren: JSON.stringify([{ naam: 'Anna', entraId: E1 }, { naam: 'Bram', email: 'bram@zaans.nl' }, { naam: 'C', email: 'c@zaans.nl' }]) }))
+  const r = await stappen.bepaalEigenaren(a.eigenaren)
+  assert.deepEqual(r.eigenaren, [{ naam: 'Anna', entraId: E1 }])
+  assert.deepEqual(r.nietGevonden, ['Bram (account uitgeschakeld)', 'C (niet gevonden in Entra ID)'])
+})
+
+test('maakKanaal: privékanaal krijgt een eigenaar, 409 zoekt het bestaande kanaal op', async () => {
+  const aanroepen = nepGraph([
+    ['POST', /\/channels$/, (p, b) => (b.displayName === 'Bestaat' ? [409, { error: { message: 'dubbel' } }] : [201, { id: 'K1' }])],
+    ['GET', /\/channels\?/, () => [200, { value: [{ id: 'K9', displayName: 'bestaat', membershipType: 'standard' }] }]],
+  ])
+  assert.deepEqual(await stappen.maakKanaal({ teamId: 'T1', kanaal: { naam: 'Directie', prive: true }, eigenaar: { entraId: E1 } }), { id: 'K1' })
+  assert.equal(aanroepen[0].body.membershipType, 'private')
+  assert.equal(aanroepen[0].body.members.length, 1)
+  assert.deepEqual(await stappen.maakKanaal({ teamId: 'T1', kanaal: { naam: 'Bestaat', prive: false }, eigenaar: { entraId: E1 } }), { id: 'K9' })
+})
+
+// --- Orchestrator doorlopen met een nepcontext ---
+const draai = (maak, invoer, antwoorden) => {
+  const aanroepen = []
+  const context = {
+    df: {
+      getInput: () => invoer,
+      currentUtcDateTime: new Date('2026-12-11T12:00:00Z'),
+      setCustomStatus: () => {},
+      callActivityWithRetry: (naam, _r, arg) => ({ naam, arg }),
+      createTimer: (d) => ({ timer: d }),
+    },
+  }
+  const gen = maak({})(context)
+  let stap = gen.next()
+  while (!stap.done) {
+    const taak = stap.value
+    if (taak.timer) { aanroepen.push('timer'); stap = gen.next(); continue }
+    const kort = Object.entries(ACTIVITEITEN).find(([, v]) => v === taak.naam)[0]
+    aanroepen.push({ kort, arg: taak.arg })
+    try { stap = gen.next(antwoorden[kort](taak.arg)) } catch (e) { stap = gen.throw(e) }
+  }
+  return { uitvoer: stap.value, aanroepen, namen: aanroepen.map((a) => a.kort ?? a) }
+}
+
+const IB1 = 'bbbbbbbb-0000-0000-0000-000000000001'
+const IB2 = 'bbbbbbbb-0000-0000-0000-000000000002'
+const beheerders = { eigenaren: [{ naam: 'IB1', entraId: IB1 }, { naam: 'IB2', entraId: IB2 }], nietGevonden: [] }
+const eigenaren = { eigenaren: [{ naam: 'Anna', entraId: E1 }, { naam: 'Bram', entraId: E2 }], nietGevonden: [] }
+
+test('aanmaken: team krijgt alleen de informatiebeheerders als eigenaar', () => {
+  let controles = 0
+  const { uitvoer, aanroepen, namen } = draai(maakAanmaakOrchestratie, leesAanvraag(rij()), {
+    bepaalInformatiebeheerders: () => [{ naam: 'IB1', entraId: IB1 }, { naam: 'IB2', entraId: IB2 }],
+    bepaalEigenaren: () => beheerders,
+    startTeam: () => ({ operatie: 'op' }),
+    controleerOperatie: () => (++controles < 2 ? { status: 'inProgress' } : { status: 'succeeded', teamId: 'T1' }),
+    voegEigenaarToe: () => true,
+    haalKanalenOp: () => [{ id: 'K0', naam: 'General', prive: false }],
+    maakKanaal: ({ kanaal }) => ({ id: `K-${kanaal.naam}` }),
+    voegKanaalEigenaarToe: () => true,
+    teamGegevens: () => ({ teamId: 'T1', teamUrl: 'https://teams.microsoft.com/l/team/T1' }),
+  })
+  assert.deepEqual(namen, ['bepaalInformatiebeheerders', 'bepaalEigenaren', 'startTeam', 'timer', 'controleerOperatie', 'timer',
+    'controleerOperatie', 'voegEigenaarToe', 'haalKanalenOp', 'maakKanaal', 'maakKanaal', 'voegKanaalEigenaarToe', 'teamGegevens'])
+  const ids = aanroepen.filter((a) => ['startTeam', 'voegEigenaarToe', 'voegKanaalEigenaarToe', 'maakKanaal'].includes(a.kort)).map((a) => a.arg.eigenaar.entraId)
+  assert.ok(ids.every((id) => id === IB1 || id === IB2), 'geen aanvrager-eigenaar bij aanmaken')
+  assert.equal(uitvoer.gelukt, true)
+  assert.equal(uitvoer.teamUrl, 'https://teams.microsoft.com/l/team/T1')
+  assert.deepEqual(uitvoer.waarschuwingen, [])
+})
+
+test('aanmaken: zonder ingestelde informatiebeheerders mislukt het meteen', () => {
+  const { uitvoer, namen } = draai(maakAanmaakOrchestratie, leesAanvraag(rij()), { bepaalInformatiebeheerders: () => [] })
+  assert.equal(uitvoer.gelukt, false)
+  assert.match(uitvoer.fout, /Geen informatiebeheerders/)
+  assert.deepEqual(namen, ['bepaalInformatiebeheerders'])
+})
+
+test('aanmaken: mislukt kanaal wordt een waarschuwing, geen fout', () => {
+  const { uitvoer } = draai(maakAanmaakOrchestratie, leesAanvraag(rij()), {
+    bepaalInformatiebeheerders: () => [{ entraId: IB1 }],
+    bepaalEigenaren: () => ({ ...beheerders, nietGevonden: ['X (niet gevonden in Entra ID)'] }),
+    startTeam: () => ({ teamId: 'T1' }),
+    voegEigenaarToe: () => true,
+    haalKanalenOp: () => [],
+    maakKanaal: ({ kanaal }) => { if (kanaal.prive) throw new Error("Activity function 'teams-maakKanaal' failed: Graph 403"); return { id: 'K1' } },
+    teamGegevens: () => ({ teamId: 'T1', teamUrl: 'u' }),
+  })
+  assert.equal(uitvoer.gelukt, true)
+  assert.deepEqual(uitvoer.waarschuwingen, ['Informatiebeheerder overgeslagen: X (niet gevonden in Entra ID)', 'Kanaal "Directie" niet aangemaakt: Graph 403'])
+})
+
+test('aanmaken: mislukte operatie en te lang wachten geven gelukt=false', () => {
+  const basis = { bepaalInformatiebeheerders: () => [{ entraId: IB1 }], bepaalEigenaren: () => beheerders, startTeam: () => ({ operatie: 'op' }) }
+  const a = draai(maakAanmaakOrchestratie, leesAanvraag(rij()), { ...basis, controleerOperatie: () => ({ status: 'failed', fout: 'Conflict' }) })
+  assert.equal(a.uitvoer.gelukt, false)
+  assert.match(a.uitvoer.fout, /Conflict/)
+  const b = draai(maakAanmaakOrchestratie, leesAanvraag(rij()), { ...basis, controleerOperatie: () => ({ status: 'inProgress' }) })
+  assert.equal(b.uitvoer.gelukt, false)
+  assert.equal(b.namen.filter((x) => x === 'controleerOperatie').length, MAX_CONTROLES)
+})
+
+const vrijRij = () => rij({ zs_status: STATUS_VRIJGEGEVEN, zs_teamid: 'cccccccc-0000-0000-0000-000000000001' })
+
+test('vrijgeven vereist status Vrijgegeven en een team-id', () => {
+  assert.throws(() => leesAanvraag(rij({ zs_status: STATUS_VRIJGEGEVEN }), { status: STATUS_VRIJGEGEVEN, teamVerplicht: true }), /zs_teamid/)
+  assert.throws(() => leesAanvraag(vrijRij(), { teamVerplicht: true }), InvoerFout) // status Goedgekeurd verwacht
+  assert.equal(leesAanvraag(vrijRij(), { status: STATUS_VRIJGEGEVEN, teamVerplicht: true }).teamId, 'cccccccc-0000-0000-0000-000000000001')
+})
+
+test('vrijgeven: eigenaren naar team en alle privékanalen', () => {
+  const { uitvoer, aanroepen } = draai(maakVrijgeefOrchestratie, leesAanvraag(vrijRij(), { status: STATUS_VRIJGEGEVEN, teamVerplicht: true }), {
+    bepaalEigenaren: () => eigenaren,
+    voegEigenaarToe: ({ eigenaar }) => { if (eigenaar.entraId === E2) throw new Error('Graph 400'); return true },
+    haalKanalenOp: () => [{ id: 'K0', naam: 'General', prive: false }, { id: 'K1', naam: 'Directie', prive: true }],
+    voegKanaalEigenaarToe: () => true,
+    teamGegevens: () => ({ teamId: 'x', teamUrl: 'u' }),
+  })
+  assert.equal(uitvoer.gelukt, true)
+  assert.deepEqual(uitvoer.toegevoegd, ['Anna'])
+  assert.deepEqual(aanroepen.filter((a) => a.kort === 'voegKanaalEigenaarToe').map((a) => [a.arg.kanaalId, a.arg.eigenaar.entraId]), [['K1', E1]])
+  assert.deepEqual(uitvoer.waarschuwingen, ['Eigenaar Bram niet toegevoegd: Graph 400'])
+})
+
+test('vrijgeven: niemand toegevoegd is mislukt', () => {
+  const { uitvoer } = draai(maakVrijgeefOrchestratie, leesAanvraag(vrijRij(), { status: STATUS_VRIJGEGEVEN, teamVerplicht: true }), {
+    bepaalEigenaren: () => ({ eigenaren: [], nietGevonden: ['Anna (account uitgeschakeld)'] }),
+  })
+  assert.equal(uitvoer.gelukt, false)
+})
+
+test('bepaalInformatiebeheerders combineert lijst en groep', async () => {
+  process.env.INFORMATIEBEHEERDERS = `ib@zaans.nl; ${IB1}`
+  process.env.INFORMATIEBEHEERDERS_GROEP_ID = 'G9'
+  nepGraph([
+    ['GET', /^\/groups\/G9\/transitiveMembers/, (p) => p.includes('skip')
+      ? [200, { value: [{ '@odata.type': '#microsoft.graph.user', id: IB2, displayName: 'IB2' }] }]
+      : [200, { value: [{ '@odata.type': '#microsoft.graph.user', id: IB1, displayName: 'IB1' }, { '@odata.type': '#microsoft.graph.group', id: 'X' }],
+          '@odata.nextLink': 'https://graph.microsoft.com/v1.0/groups/G9/transitiveMembers?skip=1' }]],
+  ])
+  const r = await stappen.bepaalInformatiebeheerders()
+  assert.deepEqual(r.map((p) => p.entraId ?? p.upn), ['ib@zaans.nl', IB1, IB2])
+  assert.deepEqual(leesPersonenLijst(''), [])
+  delete process.env.INFORMATIEBEHEERDERS
+  delete process.env.INFORMATIEBEHEERDERS_GROEP_ID
+})
