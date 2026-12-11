@@ -24,7 +24,7 @@ status → Vrijgegeven  ──►  zs_status = 100000004  ──►  POST /api/t
 1. Zoekt de informatiebeheerders op (app-instellingen, zie hieronder). Zij worden de eerste eigenaren, zodat zij het
    team kunnen controleren voordat de aanvragers erbij kunnen.
 2. Maakt het team met `POST /teams` (sjabloon *standard*, privé, beschrijving uit `zs_omschrijving` met het
-   aanvraagnummer erachter). Graph werkt dit asynchroon af; de Function controleert de `teamsAsyncOperation` elke
+   aanvraagnummer en de markering `[aanvraag:<guid>]` erachter). Graph werkt dit asynchroon af; de Function controleert de `teamsAsyncOperation` elke
    30 seconden, maximaal 15 minuten.
 3. Voegt de overige informatiebeheerders toe als eigenaar.
 4. Maakt de kanalen uit `zs_kanalen`. *Algemeen* slaat ze over (dat kanaal maakt Teams zelf). Privékanalen krijgen de
@@ -34,12 +34,13 @@ status → Vrijgegeven  ──►  zs_status = 100000004  ──►  POST /api/t
 **`POST /api/teams-vrijgeven`** (status *Vrijgegeven*, `zs_teamid` gevuld)
 
 1. Zoekt de eigenaren uit `zs_eigenaren` op in Entra ID (op object-ID, anders op UPN).
-2. Voegt ze toe als eigenaar van het team en van alle privékanalen.
+2. Voegt ze toe als eigenaar van het team en van alle privékanalen. Is iemand al gewoon lid, dan wordt de rol
+   omgezet naar eigenaar.
 
 **Herhaalbaar.** Elke aanvraag krijgt per stap één orchestratie (`teams-aanmaken-<aanvraag-id>`). Wordt dezelfde
 aanvraag nog eens gestuurd terwijl hij loopt of al gelukt is, dan krijg je die terug in plaats van een tweede team.
-Na een mislukking start een nieuwe poging. Bestaat er al een team met het aanvraagnummer in de beschrijving, dan
-wordt dat team gebruikt. Bestaat er een *ander* team met dezelfde naam, dan stopt de Function met een melding.
+Na een mislukking start een nieuwe poging. Bestaat er al een team met de markering `[aanvraag:<guid>]` van deze
+aanvraag in de beschrijving, dan wordt dat team gebruikt. Bestaat er een *ander* team met dezelfde naam, dan stopt de Function met een melding.
 Tijdelijke Graph-fouten (429, 5xx, vertraging na het aanmaken) worden tot 5 keer opnieuw geprobeerd.
 
 **Aandachtspunten in plaats van fouten.** Een eigenaar die niet bestaat of een kanaal dat niet lukt, laat het

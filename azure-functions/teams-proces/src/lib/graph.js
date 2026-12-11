@@ -63,3 +63,14 @@ export const eigenaarLid = (entraId) => ({
 
 /** Escape een tekst voor gebruik binnen '...' in een OData-filter. */
 export const odataTekst = (s) => String(s).replace(/'/g, "''")
+
+/** Haalt alle pagina's van een lijst op door @odata.nextLink te volgen. */
+export const alles = async (pad) => {
+  const items = []
+  for (let volgende = pad; volgende; ) {
+    const { body } = await graph('GET', volgende)
+    items.push(...(body?.value ?? []))
+    volgende = body?.['@odata.nextLink']
+  }
+  return items
+}
