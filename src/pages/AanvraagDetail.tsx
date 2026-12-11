@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
+import { PersoonChip, PersoonKiezer, PersoonZoeker, zelfdePersoon } from '../components/PersoonZoeker'
 import { StatusBadge } from '../components/StatusBadge'
 import { AFDELINGEN, BORD_KOLOMMEN, STATUSSEN, THEMAS, TYPE_TEAM, label, statusDef } from '../data/options'
 import { aanvraagService } from '../services/aanvraagService'
-import { getCurrentUser, initials, isInformatiebeheerder } from '../services/auth'
+import { getCurrentUser, isInformatiebeheerder } from '../services/auth'
 import { formatDatum } from '../hooks'
 import type { Aanvraag, StatusKey } from '../types'
 
@@ -44,12 +45,18 @@ export default function AanvraagDetail() {
   const [loading, setLoading] = useState(true)
   const [bezig, setBezig] = useState(false)
   const [melding, setMelding] = useState<{ type: 'ok' | 'error'; tekst: string } | null>(null)
+  // Tijdens het wijzigen van de verantwoordelijke is er even geen keuze; de opgeslagen waarde blijft dan staan.
+  const [verantwoordelijke, setVerantwoordelijke] = useState<Aanvraag['verantwoordelijke'] | null>(null)
 
   useEffect(() => {
     const laad = () =>
       aanvraagService.ophalen(id!).then((r) => {
         setA(r)
         setConcept(r)
+        setVerantwoordelijke(r?.verantwoordelijke ?? null)
+        setLoading(false)
+      }).catch((e: Error) => {
+        setMelding({ type: 'error', tekst: e.message })
         setLoading(false)
       })
     laad()
@@ -58,7 +65,13 @@ export default function AanvraagDetail() {
   }, [id])
 
   if (loading) return <div className="container"><div className="empty">Laden…</div></div>
-  if (!a || !concept) return <div className="container"><div className="card"><div className="empty">Aanvraag niet gevonden.</div></div></div>
+  if (!a || !concept)
+    return (
+      <div className="container">
+        {melding && <div className={`alert alert-${melding.type}`} style={{ marginBottom: 16 }}>{melding.tekst}</div>}
+        <div className="card"><div className="empty">Aanvraag niet gevonden.</div></div>
+      </div>
+    )
 
   const set = <K extends keyof Aanvraag>(k: K, v: Aanvraag[K]) => setConcept({ ...concept, [k]: v })
   const gewijzigd = JSON.stringify(a) !== JSON.stringify(concept)
@@ -73,6 +86,7 @@ export default function AanvraagDetail() {
       const nieuw = await aanvraagService.ophalen(a.id)
       setA(nieuw)
       setConcept(nieuw)
+      setVerantwoordelijke(nieuw?.verantwoordelijke ?? null)
       setMelding({
         type: 'ok',
         tekst: status === 'goedgekeurd' && status !== a.status ? 'Goedgekeurd. Het achtergrondproces maakt het team nu aan.' : 'Wijzigingen opgeslagen.',
@@ -92,9 +106,9 @@ export default function AanvraagDetail() {
         {a.omschrijving && (<><dt>Omschrijving</dt><dd>{a.omschrijving}</dd></>)}
         <dt>Afdeling</dt><dd>{label(AFDELINGEN, a.afdeling)}</dd>
         <dt>Thema</dt><dd>{label(THEMAS, a.thema)}</dd>
-        <dt>Verantwoordelijke</dt><dd>{a.verantwoordelijke.naam} <span className="muted">({a.verantwoordelijke.email})</span></dd>
+        <dt>Verantwoordelijke</dt><dd><PersoonChip persoon={a.verantwoordelijke} /></dd>
         <dt>Eigenaren</dt>
-        <dd><div className="chips">{a.eigenaren.map((p) => <span className="chip" key={p.email}><span className="avatar sm">{initials(p.naam)}</span>{p.naam}</span>)}</div></dd>
+        <dd><div className="chips">{a.eigenaren.map((p) => <PersoonChip key={p.id ?? p.email} persoon={p} />)}</div></dd>
         <dt>Kanalen</dt>
         <dd><div className="chips"><span className="tag"># Algemeen</span>{a.kanalen.map((k) => <span className="tag" key={k.naam}># {k.naam}{k.prive ? ' (privé)' : ''}</span>)}</div></dd>
       </dl>
@@ -126,16 +140,15 @@ export default function AanvraagDetail() {
             {THEMAS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </div>
-        <div className="field">
-          <label htmlFor="d-vn">Verantwoordelijke</label>
-          <input id="d-vn" className="input" value={concept.verantwoordelijke.naam}
-            onChange={(e) => set('verantwoordelijke', { ...concept.verantwoordelijke, naam: e.target.value })} />
-        </div>
-        <div className="field">
-          <label htmlFor="d-ve">E-mail verantwoordelijke</label>
-          <input id="d-ve" className="input" value={concept.verantwoordelijke.email}
-            onChange={(e) => set('verantwoordelijke', { ...concept.verantwoordelijke, email: e.target.value })} />
-        </div>
+      </div>
+      <div className="field">
+        <label htmlFor="d-vn">Verantwoordelijke</label>
+        <PersoonKiezer id="d-vn" waarde={verantwoordelijke} invalid={!verantwoordelijke}
+          onChange={(p) => {
+            setVerantwoordelijke(p)
+            if (p) set('verantwoordelijke', p)
+          }} />
+        {!verantwoordelijke && <span className="error">Kies een verantwoordelijke uit Entra ID.</span>}
       </div>
       <div className="field">
         <label htmlFor="d-oms">Omschrijving</label>
@@ -145,12 +158,11 @@ export default function AanvraagDetail() {
         <span className="field-label">Eigenaren</span>
         <div className="chips">
           {concept.eigenaren.map((p) => (
-            <span className="chip" key={p.email}>
-              <span className="avatar sm">{initials(p.naam)}</span>{p.naam} <span className="muted small">{p.email}</span>
-              <button type="button" aria-label={`${p.naam} verwijderen`} onClick={() => set('eigenaren', concept.eigenaren.filter((x) => x !== p))}><Icon name="x" size={14} /></button>
-            </span>
+            <PersoonChip key={p.id ?? p.email} persoon={p} onVerwijder={() => set('eigenaren', concept.eigenaren.filter((x) => x !== p))} />
           ))}
         </div>
+        <PersoonZoeker id="d-eigenaar" placeholder="Eigenaar toevoegen: zoek op naam of e-mailadres" uitsluiten={concept.eigenaren}
+          onKies={(p) => { if (!concept.eigenaren.some((x) => zelfdePersoon(x, p))) set('eigenaren', [...concept.eigenaren, p]) }} />
         {concept.eigenaren.length < 2 && <span className="error">Minder dan twee eigenaren opgegeven.</span>}
       </div>
       <div className="field">
@@ -207,10 +219,10 @@ export default function AanvraagDetail() {
                   <textarea id="d-notitie" className="textarea" value={concept.beoordelingsnotitie ?? ''}
                     onChange={(e) => set('beoordelingsnotitie', e.target.value)} />
                 </div>
-                <button className="btn btn-primary" disabled={!gewijzigd || bezig || (concept.status === 'afgewezen' && !concept.beoordelingsnotitie?.trim())} onClick={opslaan}>
+                <button className="btn btn-primary" disabled={!gewijzigd || bezig || !verantwoordelijke || (concept.status === 'afgewezen' && !concept.beoordelingsnotitie?.trim())} onClick={opslaan}>
                   {bezig && <span className="spinner" />} Opslaan
                 </button>
-                {gewijzigd && <button className="btn btn-ghost btn-sm" onClick={() => setConcept(a)}>Wijzigingen ongedaan maken</button>}
+                {gewijzigd && <button className="btn btn-ghost btn-sm" onClick={() => { setConcept(a); setVerantwoordelijke(a.verantwoordelijke) }}>Wijzigingen ongedaan maken</button>}
               </div>
             </div>
           )}

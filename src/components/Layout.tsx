@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { NavLink, Link } from 'react-router-dom'
+import { useEffect, type ReactNode } from 'react'
+import { NavLink, Link, useLocation } from 'react-router-dom'
 import { Icon } from './Icon'
 import {
   displayName,
@@ -35,7 +35,20 @@ function DemoBar() {
   )
 }
 
+/** Paginatitel per route. Power Pages kent de SPA-routes niet en zet anders "Page Not Found" in de titel. */
+function paginaTitel(pad: string): string {
+  if (pad === '/aanvragen/nieuw') return 'Nieuwe aanvraag'
+  if (pad === '/aanvragen') return 'Mijn aanvragen'
+  if (pad.startsWith('/aanvragen/')) return 'Aanvraag'
+  if (pad === '/beheer') return 'Aanvragen beoordelen'
+  return 'Start'
+}
+
 export default function Layout({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    document.title = `${paginaTitel(pathname)} · Teams Aanvragen`
+  }, [pathname])
   const user = getCurrentUser()
   const beheerder = isInformatiebeheerder(user)
 

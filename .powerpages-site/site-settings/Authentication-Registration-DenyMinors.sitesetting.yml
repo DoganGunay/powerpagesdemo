@@ -1,4 +1,4 @@
 description: Denies use of the portal to minors. By default, it is set to false.
-id: 24e271a0-ed5f-4a5e-bcbe-e677d39a50bf
+id: 57cc8f4a-e3ee-403f-9c33-cab5aca3853f
 name: Authentication/Registration/DenyMinors
 value: false

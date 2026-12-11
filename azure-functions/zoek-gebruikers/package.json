@@ -1,0 +1,15 @@
+{
+  "name": "zoek-gebruikers",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/functions/*.js",
+  "scripts": {
+    "start": "func start"
+  },
+  "dependencies": {
+    "@azure/functions": "^4.6.0",
+    "@azure/identity": "^4.5.0",
+    "jose": "^5.9.0"
+  }
+}

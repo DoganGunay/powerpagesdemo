@@ -1,0 +1,4 @@
+description: Web API voor Teams-aanvragen
+id: a14425f1-5b03-40ce-b882-f4a6cb7c7077
+name: Webapi/zs_teamsaanvraag/enabled
+value: true

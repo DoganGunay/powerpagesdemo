@@ -1,0 +1,12 @@
+adx_entitypermission_webrole:
+- 62e256d5-4217-427f-9735-c899bbc17283
+append: true
+appendto: true
+create: true
+delete: false
+entitylogicalname: zs_teamsaanvraag
+entityname: Aanvragen - beheer
+id: b8c28a72-32c7-467b-a091-2575d751bc16
+read: true
+scope: 756150000
+write: true

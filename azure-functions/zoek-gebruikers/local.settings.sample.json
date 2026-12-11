@@ -1,0 +1,15 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "FUNCTIONS_WORKER_RUNTIME": "node",
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "POWERPAGES_SITE_URL": "https://<jouw-site>.powerappsportals.com",
+    "POWERPAGES_CLIENT_ID": "<client-id uit ImplicitGrantFlow/RegisteredClientId>",
+    "AZURE_TENANT_ID": "<tenant-id>",
+    "AZURE_CLIENT_ID": "<app-registratie met Graph User.Read.All>",
+    "AZURE_CLIENT_SECRET": "<alleen lokaal; in Azure een managed identity gebruiken>"
+  },
+  "Host": {
+    "CORS": "http://localhost:5173"
+  }
+}

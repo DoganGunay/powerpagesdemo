@@ -42,3 +42,8 @@ coverage
 # OS
 .DS_Store
 Thumbs.db
+
+# Lokaal opzijgezette site-metadata en lokale Claude-config
+.powerpages-site.bak/
+.powerpages-site.oud-*/
+.claude/

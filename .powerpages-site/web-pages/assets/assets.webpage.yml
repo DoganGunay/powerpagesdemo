@@ -4,12 +4,12 @@ enabletracking: false
 excludefromsearch: false
 feedbackpolicy: 756150000
 hiddenfromsitemap: false
-id: 7644c6fd-7ae2-47c7-bc29-ce1ef8863d7a
+id: 4922bfb6-6145-4b17-acaf-63fd82f3957b
 isroot: true
 name: assets
-pagetemplateid: 6ea65b46-2063-4d32-a688-0734ee94ee81
-parentpageid: 2cd0c415-76e3-440f-886c-4190f3fd8b53
+pagetemplateid: 244963fe-ffb6-413d-83a2-8aae70e52fcd
+parentpageid: 2638f8b9-99a2-4ae0-be8d-1958e13eacd9
 partialurl: assets
-publishingstateid: d66c0677-c890-4a3d-b5e4-2197a4358848
+publishingstateid: 9a836271-ba70-4592-a3fd-962fe4a53822
 sharedpageconfiguration: false
 title: assets

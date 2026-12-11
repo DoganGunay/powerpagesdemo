@@ -1,0 +1,4 @@
+description: Velden die de SPA via de Web API mag lezen en schrijven
+id: f224f7ae-d686-4c0b-882c-c3aeafb9c524
+name: Webapi/zs_teamsaanvraag/fields
+value: "zs_teamsaanvraagid,zs_nummer,zs_naam,zs_typeteam,zs_omschrijving,zs_afdeling,zs_verantwoordelijkenaam,zs_verantwoordelijkeemail,zs_verantwoordelijkeid,zs_verantwoordelijke,zs_thema,zs_eigenaren,zs_kanalen,zs_status,zs_beoordelingsnotitie,zs_teamurl,zs_aanvragernaam,zs_aanvrageremail,zs_aanvrager,_zs_verantwoordelijke_value,_zs_aanvrager_value,createdon,modifiedon"
