@@ -283,6 +283,7 @@ main { padding-block: 32px 64px; }
 .board-toolbar .input, .board-toolbar .select { width: auto; min-width: 180px; padding: 8px 10px; }
 .board { display: grid; grid-template-columns: repeat(5, minmax(220px, 1fr)) minmax(190px, 0.85fr); gap: 14px; overflow-x: auto; padding-bottom: 12px; align-items: start; }
 .column { background: #eaeff3; border-radius: var(--radius); display: flex; flex-direction: column; min-height: 420px; transition: background .15s, box-shadow .15s; }
+.column.drop-blocked { opacity: 0.45; }
 .column.drop-target { background: color-mix(in srgb, var(--col) 12%, #eaeff3); box-shadow: 0 0 0 2px var(--col) inset; }
 .column.drop-blocked { opacity: 0.6; }
 .column-head { padding: 12px 14px 8px; display: flex; align-items: center; gap: 8px; }

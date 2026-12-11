@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { PersoonChip, PersoonKiezer, PersoonZoeker, zelfdePersoon } from '../components/PersoonZoeker'
 import { StatusBadge } from '../components/StatusBadge'
-import { AFDELINGEN, BORD_KOLOMMEN, STATUSSEN, THEMAS, TYPE_TEAM, label, statusDef } from '../data/options'
+import { AFDELINGEN, BORD_KOLOMMEN, THEMAS, TYPE_TEAM, isBewerkbaar, kiesbareStatussen, label, statusDef } from '../data/options'
 import { aanvraagService } from '../services/aanvraagService'
 import { getCurrentUser, isInformatiebeheerder } from '../services/auth'
 import { formatDatum } from '../hooks'
@@ -73,6 +73,9 @@ export default function AanvraagDetail() {
       </div>
     )
 
+  // Vanaf Goedgekeurd liggen de gegevens vast: het team wordt (of is) aangemaakt op basis van deze gegevens.
+  const bewerkbaar = isBewerkbaar(a.status)
+  const statusKeuzes = kiesbareStatussen(a.status)
   const set = <K extends keyof Aanvraag>(k: K, v: Aanvraag[K]) => setConcept({ ...concept, [k]: v })
   const gewijzigd = JSON.stringify(a) !== JSON.stringify(concept)
 
@@ -81,7 +84,9 @@ export default function AanvraagDetail() {
     setMelding(null)
     try {
       const { status, ...velden } = concept
-      await aanvraagService.bijwerken(a.id, velden)
+      if (bewerkbaar) await aanvraagService.bijwerken(a.id, velden)
+      else if (concept.beoordelingsnotitie !== a.beoordelingsnotitie)
+        await aanvraagService.bijwerken(a.id, { beoordelingsnotitie: concept.beoordelingsnotitie })
       if (status !== a.status) await aanvraagService.wijzigStatus(a.id, status, concept.beoordelingsnotitie)
       const nieuw = await aanvraagService.ophalen(a.id)
       setA(nieuw)
@@ -199,7 +204,15 @@ export default function AanvraagDetail() {
       <div className="detail-grid">
         <div className="card">
           <div className="card-head"><h2>Gegevens aanvraag</h2></div>
-          <div className="card-body">{beheerder ? Bewerken : Readonly}</div>
+          <div className="card-body">
+            {beheerder && !bewerkbaar && (
+              <div className="alert alert-info" style={{ marginBottom: 16 }}>
+                <Icon name="info" />
+                <div>Deze aanvraag staat op <strong>{statusDef(a.status).label}</strong>. De gegevens kunnen niet meer worden gewijzigd.</div>
+              </div>
+            )}
+            {beheerder && bewerkbaar ? Bewerken : Readonly}
+          </div>
         </div>
 
         <aside className="stack">
@@ -209,8 +222,9 @@ export default function AanvraagDetail() {
               <div className="card-body stack">
                 <div className="field">
                   <label htmlFor="d-status">Status</label>
-                  <select id="d-status" className="select" value={concept.status} onChange={(e) => set('status', e.target.value as StatusKey)}>
-                    {STATUSSEN.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+                  <select id="d-status" className="select" value={concept.status} disabled={statusKeuzes.length < 2}
+                    onChange={(e) => set('status', e.target.value as StatusKey)}>
+                    {statusKeuzes.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
                   </select>
                   <span className="hint">{statusDef(concept.status).uitleg}</span>
                 </div>
@@ -219,7 +233,7 @@ export default function AanvraagDetail() {
                   <textarea id="d-notitie" className="textarea" value={concept.beoordelingsnotitie ?? ''}
                     onChange={(e) => set('beoordelingsnotitie', e.target.value)} />
                 </div>
-                <button className="btn btn-primary" disabled={!gewijzigd || bezig || !verantwoordelijke || (concept.status === 'afgewezen' && !concept.beoordelingsnotitie?.trim())} onClick={opslaan}>
+                <button className="btn btn-primary" disabled={!gewijzigd || bezig || (bewerkbaar && !verantwoordelijke) || (concept.status === 'afgewezen' && !concept.beoordelingsnotitie?.trim())} onClick={opslaan}>
                   {bezig && <span className="spinner" />} Opslaan
                 </button>
                 {gewijzigd && <button className="btn btn-ghost btn-sm" onClick={() => { setConcept(a); setVerantwoordelijke(a.verantwoordelijke) }}>Wijzigingen ongedaan maken</button>}

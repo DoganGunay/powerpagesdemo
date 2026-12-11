@@ -1,7 +1,7 @@
 // Toegang tot Teams-aanvragen. Binnen Power Pages gaat dit via de Web API naar Dataverse;
 // lokaal (npm run dev) draait een demo-opslag in localStorage met voorbeelddata.
 import type { Aanvraag, NieuweAanvraag, StatusKey } from '../types'
-import { STATUSSEN, statusDef, statusFromValue } from '../data/options'
+import { STATUSSEN, isBewerkbaar, magNaarStatus, statusDef, statusFromValue } from '../data/options'
 import { getCurrentUser, isPowerPages, displayName } from './auth'
 import { odataUrl, powerPagesFetch } from './powerPagesApi'
 import { DEMO_AANVRAGEN } from '../data/demoData'
@@ -130,11 +130,27 @@ const dataverseService: AanvraagService = {
     return res?.id ?? ''
   },
   async wijzigStatus(id, status, notitie) {
-    await dataverseService.bijwerken(id, { status, ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}) })
+    const huidig = await dataverseService.ophalen(id)
+    if (!huidig) throw new Error('Aanvraag niet gevonden')
+    controleerOvergang(huidig.status, status)
+    await powerPagesFetch(`/_api/${ENTITY_SET}(${id})`, {
+      method: 'PATCH',
+      body: JSON.stringify(toRow({ status, ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}) })),
+    })
   },
   async bijwerken(id, velden) {
-    await powerPagesFetch(`/_api/${ENTITY_SET}(${id})`, { method: 'PATCH', body: JSON.stringify(toRow(velden)) })
+    const { status: _status, ...rest } = velden
+    if (Object.keys(rest).some((k) => k !== 'beoordelingsnotitie')) {
+      const huidig = await dataverseService.ophalen(id)
+      if (huidig && !isBewerkbaar(huidig.status)) throw new Error(`De aanvraag staat op "${statusDef(huidig.status).label}" en kan niet meer worden gewijzigd.`)
+    }
+    await powerPagesFetch(`/_api/${ENTITY_SET}(${id})`, { method: 'PATCH', body: JSON.stringify(toRow(rest)) })
   },
+}
+
+function controleerOvergang(van: StatusKey, naar: StatusKey) {
+  if (!magNaarStatus(van, naar))
+    throw new Error(`Van "${statusDef(van).label}" kan een aanvraag niet naar "${statusDef(naar).label}".`)
 }
 
 // ── Demo-opslag (lokaal) ────────────────────────────────────────────────────
@@ -207,17 +223,28 @@ const demoService: AanvraagService = {
     return nieuw.id
   },
   async wijzigStatus(id, status, notitie) {
-    await demoService.bijwerken(id, { status, ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}) })
+    const huidig = load().find((a) => a.id === id)
+    if (!huidig) throw new Error('Aanvraag niet gevonden')
+    controleerOvergang(huidig.status, status)
+    await demoBewaar(id, { status, ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}) })
     if (status === 'goedgekeurd') simuleerAchtergrondproces(id)
   },
   async bijwerken(id, velden) {
+    const { status: _status, ...rest } = velden
+    const huidig = load().find((a) => a.id === id)
+    if (huidig && !isBewerkbaar(huidig.status) && Object.keys(rest).some((k) => k !== 'beoordelingsnotitie'))
+      throw new Error(`De aanvraag staat op "${statusDef(huidig.status).label}" en kan niet meer worden gewijzigd.`)
+    await demoBewaar(id, rest)
+  },
+}
+
+async function demoBewaar(id: string, velden: Partial<Aanvraag>) {
     await delay()
     const items = load()
     const item = items.find((a) => a.id === id)
     if (!item) throw new Error('Aanvraag niet gevonden')
     Object.assign(item, velden, { gewijzigdOp: new Date().toISOString() })
     save(items)
-  },
 }
 
 export const aanvraagService: AanvraagService = isPowerPages() ? dataverseService : demoService
