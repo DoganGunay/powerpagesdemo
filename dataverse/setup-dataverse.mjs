@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Maakt de Dataverse-tabel zs_teamsaanvraag aan met alle kolommen en de relatie naar contact.
 // Gebruik:
-//   az login
 //   DATAVERSE_URL=https://<org>.crm4.dynamics.com node dataverse/setup-dataverse.mjs [--solution TeamsAanvragen]
-// Het token wordt opgehaald met de Azure CLI (az account get-access-token).
+// Aanmelden (in deze volgorde):
+//   1. DATAVERSE_TOKEN, als die is gezet;
+//   2. de Azure CLI (az account get-access-token), als az is geïnstalleerd en aangemeld;
+//   3. anders een apparaatcode: het script toont een code die je invoert op https://microsoft.com/devicelogin.
 // Het script is idempotent: bestaande kolommen worden overgeslagen.
 import { execSync } from 'node:child_process'
 
@@ -15,7 +17,54 @@ if (!url) {
 const solutionIdx = process.argv.indexOf('--solution')
 const solution = solutionIdx > -1 ? process.argv[solutionIdx + 1] : undefined
 
-const token = execSync(`az account get-access-token --resource ${url} --query accessToken -o tsv`).toString().trim()
+// Openbare client-ID die Microsoft voor ontwikkelen tegen Dataverse documenteert (geen app-registratie nodig).
+const DEVICE_CLIENT_ID = process.env.DATAVERSE_CLIENT_ID || '51f81489-12ee-4a9e-aaae-a2591f45987d'
+const TENANT = process.env.DATAVERSE_TENANT || 'organizations'
+
+async function haalToken() {
+  if (process.env.DATAVERSE_TOKEN) return process.env.DATAVERSE_TOKEN
+  try {
+    const t = execSync(`az account get-access-token --resource ${url} --query accessToken -o tsv`, {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).toString().trim()
+    if (t) {
+      console.log('Aangemeld via de Azure CLI.')
+      return t
+    }
+  } catch {
+    /* az niet aanwezig of niet aangemeld: val terug op apparaatcode */
+  }
+  const authority = `https://login.microsoftonline.com/${TENANT}/oauth2/v2.0`
+  const scope = `${url}/.default`
+  const form = (data) => ({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(data),
+  })
+  const start = await (await fetch(`${authority}/devicecode`, form({ client_id: DEVICE_CLIENT_ID, scope }))).json()
+  if (!start.device_code) throw new Error(`Apparaatcode aanvragen mislukt: ${JSON.stringify(start)}`)
+  console.log(`\n${start.message}\n`)
+  const einde = Date.now() + start.expires_in * 1000
+  let interval = (start.interval || 5) * 1000
+  while (Date.now() < einde) {
+    await new Promise((r) => setTimeout(r, interval))
+    const res = await (
+      await fetch(
+        `${authority}/token`,
+        form({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', client_id: DEVICE_CLIENT_ID, device_code: start.device_code }),
+      )
+    ).json()
+    if (res.access_token) {
+      console.log('Aangemeld met apparaatcode.')
+      return res.access_token
+    }
+    if (res.error === 'slow_down') interval += 5000
+    else if (res.error !== 'authorization_pending') throw new Error(`Aanmelden mislukt: ${res.error_description ?? res.error}`)
+  }
+  throw new Error('Aanmelden verlopen; start het script opnieuw.')
+}
+
+const token = await haalToken()
 const api = `${url}/api/data/v9.2`
 // Labels worden aangemaakt in de basistaal van de omgeving (bijv. 1033 Engels, 1043 Nederlands).
 // Overschrijven kan met DATAVERSE_LCID.
@@ -101,7 +150,8 @@ const KOLOMMEN = [
     'Kwaliteit & Veiligheid',
   ]),
   text('zs_VerantwoordelijkeNaam', 'Verantwoordelijke', 200, 'ApplicationRequired'),
-  text('zs_VerantwoordelijkeEmail', 'E-mail verantwoordelijke', 200, 'ApplicationRequired', { FormatName: { Value: 'Email' } }),
+  text('zs_VerantwoordelijkeEmail', 'UPN verantwoordelijke', 200, 'ApplicationRequired', { FormatName: { Value: 'Email' } }),
+  text('zs_VerantwoordelijkeId', 'Entra object-ID verantwoordelijke', 36),
   choice('zs_Thema', 'Thema', [
     'Patiëntenzorg', 'Kwaliteit & Patiëntveiligheid', 'Onderwijs & Opleiding', 'Onderzoek & Innovatie',
     'Bedrijfsvoering', 'ICT & Digitale Zorg', 'Personeel & Organisatie',
@@ -115,6 +165,28 @@ const KOLOMMEN = [
   text('zs_AanvragerNaam', 'Naam aanvrager', 200),
   text('zs_AanvragerEmail', 'E-mail aanvrager', 200, 'None', { FormatName: { Value: 'Email' } }),
 ]
+
+// Direct na het aanmaken van een tabel geeft Dataverse soms een algemene fout (0x80040216). Opnieuw proberen
+// helpt meestal; lukt een automatisch nummer daarna nog niet, dan maken we de kolom zonder nummering aan.
+async function maakKolom(kolom) {
+  const pad = `EntityDefinitions(LogicalName='${TABLE}')/Attributes`
+  for (let poging = 1; ; poging++) {
+    try {
+      return await call('POST', pad, kolom)
+    } catch (e) {
+      if (poging >= 4) {
+        if (kolom.AutoNumberFormat) {
+          console.warn(`  ! ${kolom.SchemaName}: automatisch nummer lukt niet (${e.message.slice(0, 120)}); kolom zonder nummering.`)
+          const { AutoNumberFormat, ...zonder } = kolom
+          return await call('POST', pad, zonder)
+        }
+        throw e
+      }
+      console.warn(`  … ${kolom.SchemaName}: poging ${poging} mislukt, opnieuw over ${poging * 10} s`)
+      await new Promise((r) => setTimeout(r, poging * 10_000))
+    }
+  }
+}
 
 async function main() {
   const bestaand = await call('GET', `EntityDefinitions(LogicalName='${TABLE}')?$select=LogicalName,EntitySetName`)
@@ -148,7 +220,7 @@ async function main() {
       console.log(`  = ${logical}`)
       continue
     }
-    await call('POST', `EntityDefinitions(LogicalName='${TABLE}')/Attributes`, kolom)
+    await maakKolom(kolom)
     console.log(`  + ${logical}`)
   }
 
@@ -168,6 +240,25 @@ async function main() {
       },
     })
     console.log('  + zs_aanvrager (lookup naar contact)')
+  }
+
+  const relUser = await call('GET', `RelationshipDefinitions(SchemaName='zs_systemuser_teamsaanvraag_verantwoordelijke')?$select=SchemaName`)
+  if (!relUser) {
+    await call('POST', 'RelationshipDefinitions', {
+      '@odata.type': 'Microsoft.Dynamics.CRM.OneToManyRelationshipMetadata',
+      SchemaName: 'zs_systemuser_teamsaanvraag_verantwoordelijke',
+      ReferencedEntity: 'systemuser',
+      ReferencingEntity: TABLE,
+      CascadeConfiguration: { Assign: 'NoCascade', Delete: 'RemoveLink', Merge: 'NoCascade', Reparent: 'NoCascade', Share: 'NoCascade', Unshare: 'NoCascade' },
+      Lookup: {
+        '@odata.type': 'Microsoft.Dynamics.CRM.LookupAttributeMetadata',
+        SchemaName: 'zs_Verantwoordelijke',
+        DisplayName: lbl('Verantwoordelijke (gebruiker)'),
+        Description: lbl('Verantwoordelijke uit de Dataverse-tabel User'),
+        RequiredLevel: { Value: 'None' },
+      },
+    })
+    console.log('  + zs_verantwoordelijke (lookup naar systemuser)')
   }
 
   await call('POST', 'PublishAllXml', {})

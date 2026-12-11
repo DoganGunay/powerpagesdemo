@@ -1,0 +1,4 @@
+description: Entra ID-claims naar contactvelden
+id: 979f43bb-483f-4f2e-9773-032eaa883eee
+name: Authentication/OpenIdConnect/AzureAD/LoginClaimsMapping
+value: "firstname=given_name,lastname=family_name,emailaddress1=upn"

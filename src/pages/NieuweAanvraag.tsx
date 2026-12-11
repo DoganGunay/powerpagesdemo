@@ -1,9 +1,11 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon, TYPE_ICON } from '../components/Icon'
+import { PersoonChip, PersoonKiezer, PersoonZoeker, zelfdePersoon } from '../components/PersoonZoeker'
 import { AFDELINGEN, STANDAARD_KANALEN, THEMAS, TYPE_TEAM, label } from '../data/options'
 import { aanvraagService } from '../services/aanvraagService'
-import { displayName, getCurrentUser, initials } from '../services/auth'
+import { displayName, getCurrentUser } from '../services/auth'
+import { gebruikersService } from '../services/gebruikersService'
 import type { Kanaal, Persoon } from '../types'
 
 const PREFIX: Record<number, string> = { 100000000: 'PRJ', 100000001: 'KEN', 100000002: 'OVL', 100000003: 'SAM' }
@@ -23,16 +25,13 @@ const STAPPEN = [
   { titel: 'Controleren', sub: 'Overzicht en indienen' },
 ]
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
 interface FormState {
   typeTeam?: number
   naam: string
   omschrijving: string
   afdeling?: number
   thema?: number
-  verantwoordelijkeNaam: string
-  verantwoordelijkeEmail: string
+  verantwoordelijke: Persoon | null
   eigenaren: Persoon[]
   kanalen: Kanaal[]
 }
@@ -49,8 +48,7 @@ function validate(stap: number, f: FormState): Errors {
   if (stap === 1) {
     if (!f.afdeling) e.afdeling = 'Kies een afdeling.'
     if (!f.thema) e.thema = 'Kies een thema.'
-    if (!f.verantwoordelijkeNaam.trim()) e.verantwoordelijkeNaam = 'Vul de naam van de verantwoordelijke in.'
-    if (!EMAIL_RE.test(f.verantwoordelijkeEmail)) e.verantwoordelijkeEmail = 'Vul een geldig e-mailadres in.'
+    if (!f.verantwoordelijke) e.verantwoordelijke = 'Kies de verantwoordelijke uit Entra ID.'
   }
   if (stap === 2 && f.eigenaren.length < 2) e.eigenaren = 'Een team heeft minimaal twee eigenaren nodig.'
   return e
@@ -58,7 +56,9 @@ function validate(stap: number, f: FormState): Errors {
 
 export default function NieuweAanvraag() {
   const user = getCurrentUser()!
-  const ik: Persoon = { naam: displayName(user), email: user.email ?? user.userName }
+  const basisIk: Persoon = { naam: displayName(user), email: user.email ?? user.userName }
+  // De aangemelde gebruiker opzoeken in de User-tabel, zodat "ik" ook een systemuserid heeft.
+  const [ik, setIk] = useState<Persoon>(basisIk)
 
   const [stap, setStap] = useState(0)
   const [bereikt, setBereikt] = useState(0)
@@ -69,12 +69,24 @@ export default function NieuweAanvraag() {
   const [f, setF] = useState<FormState>({
     naam: '',
     omschrijving: '',
-    verantwoordelijkeNaam: '',
-    verantwoordelijkeEmail: '',
+    verantwoordelijke: null,
     eigenaren: [ik],
     kanalen: [],
   })
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setF((s) => ({ ...s, [key]: value }))
+
+  useEffect(() => {
+    gebruikersService
+      .zoek(basisIk.email)
+      .then((r) => {
+        const gevonden = r.find((p) => zelfdePersoon(p, basisIk))
+        if (!gevonden) return
+        setIk(gevonden)
+        setF((s) => ({ ...s, eigenaren: s.eigenaren.map((e) => (zelfdePersoon(e, gevonden) ? gevonden : e)) }))
+      })
+      .catch(() => { /* zoeken niet beschikbaar: gebruik de gegevens uit de aanmelding */ })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const volledigeNaam = useMemo(
     () => (f.typeTeam ? `${PREFIX[f.typeTeam]} - ${f.naam.trim() || '…'}` : f.naam.trim() || '…'),
@@ -108,7 +120,7 @@ export default function NieuweAanvraag() {
         omschrijving: f.omschrijving.trim() || undefined,
         afdeling: f.afdeling!,
         thema: f.thema!,
-        verantwoordelijke: { naam: f.verantwoordelijkeNaam.trim(), email: f.verantwoordelijkeEmail.trim() },
+        verantwoordelijke: f.verantwoordelijke!,
         eigenaren: f.eigenaren,
         kanalen: f.kanalen,
       })
@@ -243,25 +255,19 @@ export default function NieuweAanvraag() {
                   <span className="hint muted small" style={{ marginTop: -6 }}>
                     De leidinggevende of projectleider die inhoudelijk verantwoordelijk is voor het team.
                   </span>
-                  <div className="grid-2">
-                    <div className="field">
-                      <label htmlFor="vnaam">Naam</label>
-                      <input id="vnaam" className="input" value={f.verantwoordelijkeNaam} aria-invalid={!!errors.verantwoordelijkeNaam}
-                        onChange={(e) => set('verantwoordelijkeNaam', e.target.value)} />
-                      {errors.verantwoordelijkeNaam && <span className="error">{errors.verantwoordelijkeNaam}</span>}
-                    </div>
-                    <div className="field">
-                      <label htmlFor="vemail">E-mailadres</label>
-                      <input id="vemail" type="email" className="input" value={f.verantwoordelijkeEmail} aria-invalid={!!errors.verantwoordelijkeEmail}
-                        onChange={(e) => set('verantwoordelijkeEmail', e.target.value)} />
-                      {errors.verantwoordelijkeEmail && <span className="error">{errors.verantwoordelijkeEmail}</span>}
-                    </div>
+                  <div className="field">
+                    <label htmlFor="verantwoordelijke" className="sr-only">Verantwoordelijke zoeken</label>
+                    <PersoonKiezer id="verantwoordelijke" waarde={f.verantwoordelijke} invalid={!!errors.verantwoordelijke}
+                      onChange={(p) => set('verantwoordelijke', p)} />
+                    {errors.verantwoordelijke && <span className="error">{errors.verantwoordelijke}</span>}
                   </div>
-                  <div>
-                    <button type="button" className="btn btn-sm" onClick={() => setF((s) => ({ ...s, verantwoordelijkeNaam: ik.naam, verantwoordelijkeEmail: ik.email }))}>
-                      Ik ben zelf verantwoordelijk
-                    </button>
-                  </div>
+                  {!f.verantwoordelijke && (
+                    <div>
+                      <button type="button" className="btn btn-sm" onClick={() => set('verantwoordelijke', ik)}>
+                        Ik ben zelf verantwoordelijk
+                      </button>
+                    </div>
+                  )}
                 </fieldset>
               </>
             )}
@@ -276,9 +282,9 @@ export default function NieuweAanvraag() {
                   {f.omschrijving && (<><dt>Omschrijving</dt><dd>{f.omschrijving}</dd></>)}
                   <dt>Afdeling</dt><dd>{label(AFDELINGEN, f.afdeling)}</dd>
                   <dt>Thema</dt><dd>{label(THEMAS, f.thema)}</dd>
-                  <dt>Verantwoordelijke</dt><dd>{f.verantwoordelijkeNaam} <span className="muted">({f.verantwoordelijkeEmail})</span></dd>
+                  <dt>Verantwoordelijke</dt><dd>{f.verantwoordelijke && <PersoonChip persoon={f.verantwoordelijke} />}</dd>
                   <dt>Eigenaren</dt>
-                  <dd><div className="chips">{f.eigenaren.map((p) => <span className="chip" key={p.email}><span className="avatar sm">{initials(p.naam)}</span>{p.naam}</span>)}</div></dd>
+                  <dd><div className="chips">{f.eigenaren.map((p) => <PersoonChip key={p.id ?? p.email} persoon={p} />)}</div></dd>
                   <dt>Kanalen</dt>
                   <dd><div className="chips">{[...STANDAARD_KANALEN.map((n) => ({ naam: n, prive: false })), ...f.kanalen].map((k) => <span className="tag" key={k.naam}># {k.naam}{k.prive ? ' (privé)' : ''}</span>)}</div></dd>
                 </dl>
@@ -311,28 +317,10 @@ export default function NieuweAanvraag() {
 type SetFn = <K extends keyof FormState>(key: K, value: FormState[K]) => void
 
 function EigenarenStap({ f, set, error, ik }: { f: FormState; set: SetFn; error?: string; ik: Persoon }) {
-  const [naam, setNaam] = useState('')
-  const [email, setEmail] = useState('')
-  const [fout, setFout] = useState<string | null>(null)
-
   const toevoegen = (p: Persoon) => {
-    if (f.eigenaren.some((e) => e.email.toLowerCase() === p.email.toLowerCase())) {
-      setFout(`${p.naam} staat al in de lijst.`)
-      return
-    }
-    set('eigenaren', [...f.eigenaren, p])
-    setFout(null)
+    if (!f.eigenaren.some((e) => zelfdePersoon(e, p))) set('eigenaren', [...f.eigenaren, p])
   }
-  const voegToe = () => {
-    if (!naam.trim() || !EMAIL_RE.test(email)) {
-      setFout('Vul een naam en een geldig e-mailadres in.')
-      return
-    }
-    toevoegen({ naam: naam.trim(), email: email.trim() })
-    setNaam('')
-    setEmail('')
-  }
-  const verantwoordelijke = f.verantwoordelijkeEmail ? { naam: f.verantwoordelijkeNaam, email: f.verantwoordelijkeEmail } : null
+  const verantwoordelijke = f.verantwoordelijke
 
   return (
     <>
@@ -342,35 +330,20 @@ function EigenarenStap({ f, set, error, ik }: { f: FormState; set: SetFn; error?
       </p>
       <div className="chips" aria-live="polite">
         {f.eigenaren.map((p) => (
-          <span className="chip" key={p.email}>
-            <span className="avatar sm">{initials(p.naam)}</span>
-            <span>{p.naam} <span className="muted small">{p.email}</span></span>
-            <button type="button" aria-label={`${p.naam} verwijderen`} onClick={() => set('eigenaren', f.eigenaren.filter((e) => e !== p))}>
-              <Icon name="x" size={14} />
-            </button>
-          </span>
+          <PersoonChip key={p.id ?? p.email} persoon={p} onVerwijder={() => set('eigenaren', f.eigenaren.filter((e) => e !== p))} />
         ))}
         {!f.eigenaren.length && <span className="muted small">Nog geen eigenaren toegevoegd.</span>}
       </div>
       {error && <span className="error" style={{ color: 'var(--danger)', fontSize: '0.86rem' }}>{error}</span>}
-      <div className="grid-2" style={{ alignItems: 'end' }}>
-        <div className="field">
-          <label htmlFor="enaam">Naam</label>
-          <input id="enaam" className="input" value={naam} onChange={(e) => setNaam(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="eemail">E-mailadres</label>
-          <input id="eemail" type="email" className="input" value={email} onChange={(e) => setEmail(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); voegToe() } }} />
-        </div>
+      <div className="field">
+        <label htmlFor="eigenaar-zoek">Eigenaar toevoegen</label>
+        <PersoonZoeker id="eigenaar-zoek" onKies={toevoegen} uitsluiten={f.eigenaren} />
       </div>
-      {fout && <span style={{ color: 'var(--danger)', fontSize: '0.86rem' }}>{fout}</span>}
       <div className="row">
-        <button type="button" className="btn btn-primary btn-sm" onClick={voegToe}><Icon name="plus" size={16} /> Eigenaar toevoegen</button>
-        {!f.eigenaren.some((e) => e.email === ik.email) && (
+        {!f.eigenaren.some((e) => zelfdePersoon(e, ik)) && (
           <button type="button" className="btn btn-sm" onClick={() => toevoegen(ik)}>Mijzelf toevoegen</button>
         )}
-        {verantwoordelijke && !f.eigenaren.some((e) => e.email.toLowerCase() === verantwoordelijke.email.toLowerCase()) && (
+        {verantwoordelijke && !f.eigenaren.some((e) => zelfdePersoon(e, verantwoordelijke)) && (
           <button type="button" className="btn btn-sm" onClick={() => toevoegen(verantwoordelijke)}>
             {verantwoordelijke.naam} (verantwoordelijke) toevoegen
           </button>

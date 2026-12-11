@@ -1,0 +1,4 @@
+description: Web API voor de User-tabel (personenkiezer)
+id: 57f7f8ed-1714-4954-83e8-312d4d4a5fb2
+name: Webapi/systemuser/enabled
+value: true

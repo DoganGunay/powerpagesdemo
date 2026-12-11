@@ -27,6 +27,8 @@ const KOLOMMEN = [
   'zs_afdeling',
   'zs_verantwoordelijkenaam',
   'zs_verantwoordelijkeemail',
+  'zs_verantwoordelijkeid',
+  '_zs_verantwoordelijke_value',
   'zs_thema',
   'zs_eigenaren',
   'zs_kanalen',
@@ -59,6 +61,8 @@ const fromRow = (r: Row): Aanvraag => ({
   verantwoordelijke: {
     naam: (r.zs_verantwoordelijkenaam as string) ?? '',
     email: (r.zs_verantwoordelijkeemail as string) ?? '',
+    id: (r._zs_verantwoordelijke_value as string) ?? undefined,
+    entraId: (r.zs_verantwoordelijkeid as string) ?? undefined,
   },
   thema: r.zs_thema as number,
   eigenaren: parseJson(r.zs_eigenaren, []),
@@ -81,6 +85,10 @@ const toRow = (a: Partial<Aanvraag>): Row => {
   if (a.verantwoordelijke) {
     row.zs_verantwoordelijkenaam = a.verantwoordelijke.naam
     row.zs_verantwoordelijkeemail = a.verantwoordelijke.email
+    row.zs_verantwoordelijkeid = a.verantwoordelijke.entraId ?? null
+    // Lookup naar de Dataverse-tabel User (systemuser).
+    if (a.verantwoordelijke.id && !a.verantwoordelijke.id.startsWith('demo-'))
+      row['zs_Verantwoordelijke@odata.bind'] = `/systemusers(${a.verantwoordelijke.id})`
   }
   if (a.thema !== undefined) row.zs_thema = a.thema
   if (a.eigenaren) row.zs_eigenaren = JSON.stringify(a.eigenaren)

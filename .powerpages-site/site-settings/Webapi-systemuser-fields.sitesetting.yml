@@ -1,0 +1,4 @@
+description: Velden van de User-tabel die de personenkiezer mag lezen
+id: 213392a4-6c31-43f8-990c-c5249f134781
+name: Webapi/systemuser/fields
+value: "systemuserid,fullname,internalemailaddress,domainname,title,azureactivedirectoryobjectid,isdisabled,accessmode"

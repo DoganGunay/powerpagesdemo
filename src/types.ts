@@ -8,9 +8,16 @@ export type StatusKey =
   | 'vrijgegeven'
   | 'afgewezen'
 
+/** Gebruiker uit de Dataverse-tabel User (systemuser). `email` bevat de UPN waarmee Graph de gebruiker vindt. */
 export interface Persoon {
   naam: string
   email: string
+  /** systemuserid in Dataverse (ontbreekt bij oudere aanvragen). */
+  id?: string
+  /** Object-ID in Entra ID (azureactivedirectoryobjectid), voor de Logic App. */
+  entraId?: string
+  functie?: string
+  afdeling?: string
 }
 
 export interface Kanaal {
