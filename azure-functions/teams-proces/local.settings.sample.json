@@ -3,6 +3,8 @@
   "Values": {
     "FUNCTIONS_WORKER_RUNTIME": "node",
     "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "DATAVERSE_URL": "https://<org>.crm4.dynamics.com",
+    "INFORMATIEBEHEERDER_WEBROL_ID": "62e256d5-4217-427f-9735-c899bbc17283",
     "AZURE_TENANT_ID": "<tenant-id>",
     "AZURE_CLIENT_ID": "<alleen lokaal: app-registratie met de Graph-rechten uit de README>",
     "AZURE_CLIENT_SECRET": "<alleen lokaal; in Azure gebruikt de Function haar managed identity>",

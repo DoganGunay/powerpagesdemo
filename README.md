@@ -126,7 +126,8 @@ Het aanmaken en vrijgeven van het team staat in [`azure-functions/teams-proces`]
 een Azure Function (Durable Functions) die via Microsoft Graph werkt, aangeroepen door een Logic App die reageert op de
 status in Dataverse.
 
-1. **Goedgekeurd** (`100000002`): de Function maakt het team met alleen de **informatiebeheerders** als eigenaar en
+1. **Goedgekeurd** (`100000002`): de Function maakt het team met alleen de **informatiebeheerders** (contactpersonen met de webrol
+   Informatiebeheerder) als eigenaar en
    maakt de kanalen uit `zs_kanalen`. De Logic App schrijft `zs_teamid` en `zs_teamurl` terug en zet de status op
    **Aangemaakt** (`100000003`).
 2. De informatiebeheerder controleert het team in Teams.

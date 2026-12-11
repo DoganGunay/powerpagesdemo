@@ -102,6 +102,7 @@ test('bepaalEigenaren zoekt UPN op en meldt onbekende en uitgeschakelde accounts
     ['GET', new RegExp(`^/users/${E1}`), () => [200, { id: E1, displayName: 'Anna', accountEnabled: true }]],
     ['GET', /^\/users\/bram@zaans\.nl/, () => [200, { id: E2, displayName: 'Bram', accountEnabled: false }]],
     ['GET', /^\/users\/c@zaans\.nl/, () => [404, { error: { message: 'niet gevonden' } }]],
+    ['GET', /^\/users\?\$filter=mail eq 'c@zaans\.nl'/, () => [200, { value: [] }]],
   ])
   const a = leesAanvraag(rij({ zs_eigenaren: JSON.stringify([{ naam: 'Anna', entraId: E1 }, { naam: 'Bram', email: 'bram@zaans.nl' }, { naam: 'C', email: 'c@zaans.nl' }]) }))
   const r = await stappen.bepaalEigenaren(a.eigenaren)
@@ -152,7 +153,7 @@ const eigenaren = { eigenaren: [{ naam: 'Anna', entraId: E1 }, { naam: 'Bram', e
 test('aanmaken: team krijgt alleen de informatiebeheerders als eigenaar', () => {
   let controles = 0
   const { uitvoer, aanroepen, namen } = draai(maakAanmaakOrchestratie, leesAanvraag(rij()), {
-    bepaalInformatiebeheerders: () => [{ naam: 'IB1', entraId: IB1 }, { naam: 'IB2', entraId: IB2 }],
+    bepaalInformatiebeheerders: () => ({ personen: [{ naam: 'IB1', entraId: IB1 }, { naam: 'IB2', entraId: IB2 }], zonderEmail: [] }),
     bepaalEigenaren: () => beheerders,
     startTeam: () => ({ operatie: 'op' }),
     controleerOperatie: () => (++controles < 2 ? { status: 'inProgress' } : { status: 'succeeded', teamId: 'T1' }),
@@ -172,15 +173,16 @@ test('aanmaken: team krijgt alleen de informatiebeheerders als eigenaar', () => 
 })
 
 test('aanmaken: zonder ingestelde informatiebeheerders mislukt het meteen', () => {
-  const { uitvoer, namen } = draai(maakAanmaakOrchestratie, leesAanvraag(rij()), { bepaalInformatiebeheerders: () => [] })
+  const { uitvoer, namen } = draai(maakAanmaakOrchestratie, leesAanvraag(rij()), { bepaalInformatiebeheerders: () => ({ personen: [], zonderEmail: ['Piet'] }) })
   assert.equal(uitvoer.gelukt, false)
   assert.match(uitvoer.fout, /Geen informatiebeheerders/)
+  assert.match(uitvoer.samenvatting, /Piet \(contactpersoon zonder e-mailadres\)/)
   assert.deepEqual(namen, ['bepaalInformatiebeheerders'])
 })
 
 test('aanmaken: mislukt kanaal wordt een waarschuwing, geen fout', () => {
   const { uitvoer } = draai(maakAanmaakOrchestratie, leesAanvraag(rij()), {
-    bepaalInformatiebeheerders: () => [{ entraId: IB1 }],
+    bepaalInformatiebeheerders: () => ({ personen: [{ entraId: IB1 }], zonderEmail: [] }),
     bepaalEigenaren: () => ({ ...beheerders, nietGevonden: ['X (niet gevonden in Entra ID)'] }),
     startTeam: () => ({ teamId: 'T1' }),
     voegEigenaarToe: () => true,
@@ -193,7 +195,7 @@ test('aanmaken: mislukt kanaal wordt een waarschuwing, geen fout', () => {
 })
 
 test('aanmaken: mislukte operatie en te lang wachten geven gelukt=false', () => {
-  const basis = { bepaalInformatiebeheerders: () => [{ entraId: IB1 }], bepaalEigenaren: () => beheerders, startTeam: () => ({ operatie: 'op' }) }
+  const basis = { bepaalInformatiebeheerders: () => ({ personen: [{ entraId: IB1 }], zonderEmail: [] }), bepaalEigenaren: () => beheerders, startTeam: () => ({ operatie: 'op' }) }
   const a = draai(maakAanmaakOrchestratie, leesAanvraag(rij()), { ...basis, controleerOperatie: () => ({ status: 'failed', fout: 'Conflict' }) })
   assert.equal(a.uitvoer.gelukt, false)
   assert.match(a.uitvoer.fout, /Conflict/)
@@ -241,7 +243,7 @@ test('bepaalInformatiebeheerders combineert lijst en groep', async () => {
           '@odata.nextLink': 'https://graph.microsoft.com/v1.0/groups/G9/transitiveMembers?skip=1' }]],
   ])
   const r = await stappen.bepaalInformatiebeheerders()
-  assert.deepEqual(r.map((p) => p.entraId ?? p.upn), ['ib@zaans.nl', IB1, IB2])
+  assert.deepEqual(r.personen.map((p) => p.entraId ?? p.upn), ['ib@zaans.nl', IB1, IB2])
   assert.deepEqual(leesPersonenLijst(''), [])
   delete process.env.INFORMATIEBEHEERDERS
   delete process.env.INFORMATIEBEHEERDERS_GROEP_ID
@@ -291,4 +293,47 @@ test('haalKanalenOp volgt alle pagina\'s', async () => {
     { id: 'K1', naam: 'General', prive: false },
     { id: 'K2', naam: 'Directie', prive: true },
   ])
+})
+
+const WEBROL = '62e256d5-4217-427f-9735-c899bbc17283'
+const DV = 'https://ppdemo.crm4.dynamics.com'
+
+test('bepaalInformatiebeheerders leest de contactpersonen met de webrol uit Dataverse', async () => {
+  process.env.DATAVERSE_URL = `${DV}/`
+  process.env.INFORMATIEBEHEERDER_WEBROL_ID = WEBROL
+  process.env.INFORMATIEBEHEERDERS = 'IB@zaans.nl'
+  const scopes = []
+  const aanroepen = nepGraph([
+    ['GET', new RegExp(`^${DV}/api/data/v9.2/powerpagecomponents\\(${WEBROL}\\)/powerpagecomponent_mspp_webrole_contact\\?`), (p) => p.includes('skip')
+      ? [200, { value: [{ fullname: 'Zonder mail', emailaddress1: null }] }]
+      : [200, { value: [{ fullname: 'Ilse Beheer', emailaddress1: 'IB@zaans.nl' }, { fullname: 'Ivo', emailaddress1: 'ivo@zaans.nl' }],
+          '@odata.nextLink': `${DV}/api/data/v9.2/powerpagecomponents(${WEBROL})/powerpagecomponent_mspp_webrole_contact?$skiptoken=skip` }]],
+  ])
+  deps.haalToken = async (scope) => { scopes.push(scope); return 'token' }
+  const r = await stappen.bepaalInformatiebeheerders()
+  assert.deepEqual(r.personen, [{ naam: 'Ilse Beheer', upn: 'ib@zaans.nl' }, { naam: 'Ivo', upn: 'ivo@zaans.nl' }])
+  assert.deepEqual(r.zonderEmail, ['Zonder mail'])
+  assert.deepEqual(scopes, [`${DV}/.default`])
+  assert.match(aanroepen[0].pad, /\$filter=statecode eq 0/)
+  delete process.env.DATAVERSE_URL
+  delete process.env.INFORMATIEBEHEERDER_WEBROL_ID
+  delete process.env.INFORMATIEBEHEERDERS
+})
+
+test('bepaalInformatiebeheerders: Dataverse-fout wordt duidelijk gemeld', async () => {
+  process.env.DATAVERSE_URL = DV
+  process.env.INFORMATIEBEHEERDER_WEBROL_ID = WEBROL
+  nepGraph([['GET', /powerpagecomponents/, () => [403, { error: { message: 'Principal user is missing prvReadContact' } }]]])
+  await assert.rejects(stappen.bepaalInformatiebeheerders(), /Dataverse gaf 403 .*prvReadContact/)
+  delete process.env.DATAVERSE_URL
+  delete process.env.INFORMATIEBEHEERDER_WEBROL_ID
+})
+
+test('bepaalEigenaren zoekt op mailadres als het e-mailadres geen UPN is', async () => {
+  nepGraph([
+    ['GET', /^\/users\/ilse@zaans\.nl/, () => [404, { error: { message: 'niet gevonden' } }]],
+    ['GET', /^\/users\?\$filter=mail eq 'ilse@zaans\.nl'/, () => [200, { value: [{ id: IB1, displayName: 'Ilse', accountEnabled: true }] }]],
+  ])
+  const r = await stappen.bepaalEigenaren([{ naam: 'Ilse', upn: 'ilse@zaans.nl' }])
+  assert.deepEqual(r, { eigenaren: [{ naam: 'Ilse', entraId: IB1 }], nietGevonden: [] })
 })

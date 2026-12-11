@@ -5,9 +5,9 @@ import { DefaultAzureCredential } from '@azure/identity'
 export const GRAPH = 'https://graph.microsoft.com/v1.0'
 
 let credential
-const haalToken = async () => {
+const haalToken = async (scope = 'https://graph.microsoft.com/.default') => {
   credential ??= new DefaultAzureCredential()
-  const { token } = await credential.getToken('https://graph.microsoft.com/.default')
+  const { token } = await credential.getToken(scope)
   return token
 }
 

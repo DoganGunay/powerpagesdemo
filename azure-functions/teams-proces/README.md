@@ -21,8 +21,10 @@ status → Vrijgegeven  ──►  zs_status = 100000004  ──►  POST /api/t
 
 **`POST /api/teams-aanmaken`** (status *Goedgekeurd*)
 
-1. Zoekt de informatiebeheerders op (app-instellingen, zie hieronder). Zij worden de eerste eigenaren, zodat zij het
-   team kunnen controleren voordat de aanvragers erbij kunnen.
+1. Zoekt de informatiebeheerders op: de contactpersonen met de Power Pages-webrol **Informatiebeheerder**, gelezen
+   uit Dataverse. Hun e-mailadres (`emailaddress1`, bij aanmelden gevuld met de UPN) wordt vertaald naar een
+   Entra-gebruiker; lukt dat niet op UPN, dan zoekt de Function op mailadres. Zij worden de eerste eigenaren, zodat
+   zij het team kunnen controleren voordat de aanvragers erbij kunnen.
 2. Maakt het team met `POST /teams` (sjabloon *standard*, privé, beschrijving uit `zs_omschrijving` met het
    aanvraagnummer en de markering `[aanvraag:<guid>]` erachter). Graph werkt dit asynchroon af; de Function controleert de `teamsAsyncOperation` elke
    30 seconden, maximaal 15 minuten.
@@ -73,12 +75,16 @@ JSON) geeft direct `400`.
 
 | Instelling | Waarde |
 |---|---|
-| `INFORMATIEBEHEERDERS_GROEP_ID` | Object-ID van de Entra-groep met informatiebeheerders (geneste groepen tellen mee). |
-| `INFORMATIEBEHEERDERS` | Of/en: UPN's of object-ID's, gescheiden door komma's. Handig voor de demo. |
+| `DATAVERSE_URL` | URL van de omgeving, bijv. `https://<org>.crm4.dynamics.com`. |
+| `INFORMATIEBEHEERDER_WEBROL_ID` | Id van de webrol Informatiebeheerder. Voor deze site: `62e256d5-4217-427f-9735-c899bbc17283` (zie `.powerpages-site/web-roles/Informatiebeheerder.webrole.yml`). |
+| `DATAVERSE_WEBROL_RELATIE` | Optioneel. N:N-relatie tussen webrol en contactpersoon, standaard `powerpagecomponent_mspp_webrole_contact` (uitgebreid datamodel). |
+| `INFORMATIEBEHEERDERS` | Optioneel. Extra eigenaren: UPN's of object-ID's, gescheiden door komma's. |
+| `INFORMATIEBEHEERDERS_GROEP_ID` | Optioneel. Extra eigenaren uit een Entra-groep (geneste groepen tellen mee). |
 | `TEAMS_ZICHTBAARHEID` | `private` (standaard) of `public`. |
 | `AzureWebJobsStorage` | Opslagaccount van de Function App (nodig voor Durable Functions). |
 
-Minstens één van de twee informatiebeheerder-instellingen is verplicht.
+Een contactpersoon met de webrol maar zonder e-mailadres, of zonder bijbehorende Entra-gebruiker, wordt overgeslagen
+en komt als aandachtspunt in de notitie. Zonder één gevonden informatiebeheerder wordt er geen team gemaakt.
 
 ## Inrichten in Azure
 
@@ -94,8 +100,19 @@ Minstens één van de twee informatiebeheerder-instellingen is verplicht.
    ```
    Kent toe: `Team.Create`, `Team.ReadBasic.All`, `TeamMember.ReadWrite.All`, `Channel.Create`,
    `Channel.ReadBasic.All`, `ChannelMember.ReadWrite.All`, `Group.Read.All`, `User.Read.All`.
-4. **App-instellingen** uit de tabel hierboven zetten.
-5. **Functiesleutel** ophalen: Function App → *App keys* → `default`. Die gebruikt de Logic App.
+4. **Toegang tot Dataverse** voor de managed identity, om de webrol te lezen:
+   - Power Platform-beheercentrum → omgeving → *Instellingen* → *Gebruikers en machtigingen* → **Toepassingsgebruikers**
+     → *Nieuwe app-gebruiker* → kies de managed identity van de Function App (zoek op de naam van de Function App of
+     op de *Application (client) ID* uit Entra ID → *Enterprise applications*).
+   - Geef een beveiligingsrol met **Lezen** op *Contactpersoon* en *Power Pages-onderdeel* (`powerpagecomponent`),
+     organisatiebreed. Een eigen rol "Teams-proces lezen" is netter dan *Systeembeheerder*.
+   - Controleer de naam van de relatie in je omgeving (moet `powerpagecomponent_mspp_webrole_contact` opleveren):
+     ```
+     GET <DATAVERSE_URL>/api/data/v9.2/EntityDefinitions(LogicalName='contact')/ManyToManyRelationships?$select=SchemaName&$filter=contains(SchemaName,'webrole')
+     ```
+     Wijkt die af, zet dan `DATAVERSE_WEBROL_RELATIE`.
+5. **App-instellingen** uit de tabel hierboven zetten.
+6. **Functiesleutel** ophalen: Function App → *App keys* → `default`. Die gebruikt de Logic App.
 
 Lokaal draaien kan met `func start` (Core Tools 4.x, Azurite voor opslag) en een `local.settings.json` op basis van
 `local.settings.sample.json`; lokaal gebruikt `DefaultAzureCredential` dan de app-registratie uit die instellingen.
