@@ -1,0 +1,132 @@
+// Zet een rij uit Dataverse-tabel zs_teamsaanvraag (zoals de Logic App die doorgeeft) om naar
+// de invoer voor het aanmaken van een team, en controleert die invoer.
+// Puur en zonder netwerk, zodat het ook in de orchestrator en in tests te gebruiken is.
+
+export const STATUS_GOEDGEKEURD = 100000002
+export const STATUS_VRIJGEGEVEN = 100000004
+
+/** Namen van het standaardkanaal dat Teams zelf aanmaakt. Die slaan we over. */
+const STANDAARDKANAAL = new Set(['algemeen', 'general'])
+
+// Regels voor kanaalnamen in Teams: maximaal 50 tekens, niet ~ # % & * { } + / \ : < > ? | ' " , en geen "..",
+// niet beginnen met _ of . en niet eindigen op een punt.
+const VERBODEN_IN_KANAAL = /[~#%&*{}+/\\:<>?|'",]/g
+
+export const kanaalNaam = (naam) => {
+  let n = String(naam ?? '')
+    .replace(VERBODEN_IN_KANAAL, '-')
+    .replace(/\.{2,}/g, '.')
+    .replace(/\s+/g, ' ')
+    .replace(/-{2,}/g, '-')
+    .trim()
+  n = n.replace(/^[_.\-\s]+/, '').slice(0, 50).replace(/[.\-\s]+$/, '')
+  return n
+}
+
+const parseJson = (waarde, veld) => {
+  if (Array.isArray(waarde)) return waarde
+  if (waarde == null || waarde === '') return []
+  try {
+    const v = JSON.parse(waarde)
+    if (!Array.isArray(v)) throw new Error('geen lijst')
+    return v
+  } catch {
+    throw new InvoerFout(`${veld} bevat geen geldige JSON-lijst`)
+  }
+}
+
+export class InvoerFout extends Error {}
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * @param {Record<string, unknown>} rij Dataverse-rij met zs_-kolommen
+ * @param {{ status?: number, teamVerplicht?: boolean }} [opties] verwachte status (standaard Goedgekeurd) en
+ *   of zs_teamid gevuld moet zijn (bij vrijgeven)
+ * @returns {{ aanvraagId: string, kenmerk: string, naam: string, omschrijving: string, teamId?: string,
+ *   eigenaren: {naam?: string, upn?: string, entraId?: string}[],
+ *   kanalen: {naam: string, omschrijving?: string, prive: boolean}[] }}
+ */
+export const leesAanvraag = (rij, { status: verwacht = STATUS_GOEDGEKEURD, teamVerplicht = false } = {}) => {
+  if (!rij || typeof rij !== 'object') throw new InvoerFout('Geen aanvraag ontvangen')
+
+  const aanvraagId = String(rij.zs_teamsaanvraagid ?? '').trim()
+  if (!GUID.test(aanvraagId)) throw new InvoerFout('zs_teamsaanvraagid ontbreekt of is geen GUID')
+
+  const naam = String(rij.zs_naam ?? '').trim()
+  if (!naam) throw new InvoerFout('zs_naam (naam van het team) ontbreekt')
+  if (naam.length > 256) throw new InvoerFout('zs_naam is langer dan 256 tekens')
+
+  const status = rij.zs_status == null ? undefined : Number(rij.zs_status)
+  if (status !== undefined && status !== verwacht)
+    throw new InvoerFout(`Aanvraag heeft status ${status}; verwacht ${verwacht}`)
+
+  const teamId = String(rij.zs_teamid ?? '').trim() || undefined
+  if (teamVerplicht && !GUID.test(teamId ?? '')) throw new InvoerFout('zs_teamid ontbreekt: het team is nog niet aangemaakt')
+
+  // Eigenaren: [{naam,email,id,entraId}], email = UPN, entraId = Entra object-ID
+  const gezien = new Set()
+  const eigenaren = []
+  for (const e of parseJson(rij.zs_eigenaren, 'zs_eigenaren')) {
+    const entraId = GUID.test(String(e?.entraId ?? '')) ? String(e.entraId).toLowerCase() : undefined
+    const upn = typeof e?.email === 'string' && e.email.includes('@') ? e.email.trim().toLowerCase() : undefined
+    if (!entraId && !upn) continue
+    const sleutel = entraId ?? upn
+    if (gezien.has(sleutel)) continue
+    gezien.add(sleutel)
+    eigenaren.push({ naam: e?.naam || upn || entraId, upn, entraId })
+  }
+  if (eigenaren.length === 0) throw new InvoerFout('Geen eigenaren met een Entra-ID of UPN in zs_eigenaren')
+
+  // Kanalen: [{naam,omschrijving,prive}]
+  const namen = new Set()
+  const kanalen = []
+  for (const k of parseJson(rij.zs_kanalen, 'zs_kanalen')) {
+    const n = kanaalNaam(k?.naam)
+    if (!n || STANDAARDKANAAL.has(n.toLowerCase()) || namen.has(n.toLowerCase())) continue
+    namen.add(n.toLowerCase())
+    kanalen.push({
+      naam: n,
+      omschrijving: typeof k?.omschrijving === 'string' ? k.omschrijving.slice(0, 1024) : undefined,
+      prive: k?.prive === true,
+    })
+  }
+
+  return {
+    aanvraagId: aanvraagId.toLowerCase(),
+    // Het kenmerk komt in de beschrijving van het team; zo herkennen we bij een herhaling ons eigen team.
+    kenmerk: String(rij.zs_nummer ?? '').trim() || aanvraagId.toLowerCase(),
+    naam,
+    omschrijving: String(rij.zs_omschrijving ?? '').trim(),
+    teamId: teamId?.toLowerCase(),
+    eigenaren,
+    kanalen,
+  }
+}
+
+export const kenmerkTekst = (kenmerk) => `Teams-aanvraag ${kenmerk}`
+
+/** Beschrijving van het team (max. 1024 tekens), met het kenmerk van de aanvraag aan het eind. */
+export const teamBeschrijving = (aanvraag) => {
+  const staart = `(${kenmerkTekst(aanvraag.kenmerk)})`
+  const ruimte = 1024 - staart.length - 1
+  const tekst = aanvraag.omschrijving.length > ruimte ? `${aanvraag.omschrijving.slice(0, ruimte - 1)}…` : aanvraag.omschrijving
+  return tekst ? `${tekst} ${staart}` : staart
+}
+
+/**
+ * Leest de informatiebeheerders uit app-instelling INFORMATIEBEHEERDERS: UPN's of Entra object-ID's,
+ * gescheiden door komma's, puntkomma's of spaties.
+ */
+export const leesPersonenLijst = (tekst) => {
+  const gezien = new Set()
+  const lijst = []
+  for (const deel of String(tekst ?? '').split(/[\s,;]+/)) {
+    const w = deel.trim().toLowerCase()
+    if (!w || gezien.has(w)) continue
+    gezien.add(w)
+    if (GUID.test(w)) lijst.push({ naam: w, entraId: w })
+    else if (w.includes('@')) lijst.push({ naam: w, upn: w })
+  }
+  return lijst
+}

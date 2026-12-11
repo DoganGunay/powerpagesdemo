@@ -14,6 +14,7 @@ vite.config.ts.timestamp-*
 *.tsbuildinfo
 
 # Environment variables
+local.settings.json
 .env
 .env.local
 .env*.local

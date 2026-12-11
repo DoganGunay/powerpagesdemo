@@ -1,0 +1,175 @@
+// Het verloop van aanmaken en vrijgeven van een team. Draait als Durable Functions-orchestrator:
+// deterministisch, dus geen netwerk, geen Date.now() en geen random hier; alles via activities.
+//
+// Aanmaken (status Goedgekeurd): het team krijgt alleen de informatiebeheerders als eigenaar, zodat
+//   zij het kunnen controleren voordat de aanvragers erbij kunnen.
+// Vrijgeven (status Vrijgegeven): de eigenaren uit de aanvraag worden eigenaar van het team en van
+//   alle privékanalen.
+
+export const ACTIVITEITEN = {
+  bepaalInformatiebeheerders: 'teams-bepaalInformatiebeheerders',
+  bepaalEigenaren: 'teams-bepaalEigenaren',
+  startTeam: 'teams-startTeam',
+  controleerOperatie: 'teams-controleerOperatie',
+  voegEigenaarToe: 'teams-voegEigenaarToe',
+  haalKanalenOp: 'teams-haalKanalenOp',
+  maakKanaal: 'teams-maakKanaal',
+  voegKanaalEigenaarToe: 'teams-voegKanaalEigenaarToe',
+  teamGegevens: 'teams-teamGegevens',
+}
+
+/** Graph vraagt om minstens 30 seconden tussen controles van een teamsAsyncOperation. */
+export const WACHTTIJD_MS = 30_000
+export const MAX_CONTROLES = 30 // ± 15 minuten
+
+const foutTekst = (e) => String(e?.message ?? e).replace(/^Activity function '[^']+' failed:\s*/i, '')
+
+const samenvatting = (kop, waarschuwingen) =>
+  waarschuwingen.length ? `${kop} Aandachtspunten:\n- ${waarschuwingen.join('\n- ')}` : kop
+
+const hulp = (context, retry) => ({
+  doe: (naam, invoer) => context.df.callActivityWithRetry(ACTIVITEITEN[naam], retry, invoer),
+  zet: (stap) => context.df.setCustomStatus?.({ stap }),
+})
+
+/** Voegt eigenaren toe aan een privékanaal; mislukkingen worden waarschuwingen. */
+function* kanaalEigenaren(doe, teamId, kanaal, eigenaren, waarschuwingen) {
+  for (const eigenaar of eigenaren) {
+    try {
+      yield doe('voegKanaalEigenaarToe', { teamId, kanaalId: kanaal.id, eigenaar })
+    } catch (e) {
+      waarschuwingen.push(`${eigenaar.naam} niet toegevoegd aan privékanaal "${kanaal.naam}": ${foutTekst(e)}`)
+    }
+  }
+}
+
+/**
+ * @param {object} retry df.RetryOptions voor de activities
+ * Uitvoer: { gelukt, teamId?, teamUrl?, waarschuwingen: string[], fout?, samenvatting }
+ */
+export const maakAanmaakOrchestratie = (retry) =>
+  function* teamsAanmaken(context) {
+    const aanvraag = context.df.getInput()
+    const { doe, zet } = hulp(context, retry)
+    const waarschuwingen = []
+    let teamId
+
+    try {
+      zet('Informatiebeheerders opzoeken')
+      const kandidaten = yield doe('bepaalInformatiebeheerders')
+      if (!kandidaten.length)
+        throw new Error('Geen informatiebeheerders ingesteld (INFORMATIEBEHEERDERS of INFORMATIEBEHEERDERS_GROEP_ID)')
+      const { eigenaren, nietGevonden } = yield doe('bepaalEigenaren', kandidaten)
+      for (const n of nietGevonden) waarschuwingen.push(`Informatiebeheerder overgeslagen: ${n}`)
+      if (!eigenaren.length) throw new Error('Geen van de informatiebeheerders is gevonden in Entra ID')
+      const [eerste, ...anderen] = eigenaren
+
+      zet('Team aanmaken')
+      const start = yield doe('startTeam', { aanvraag, eigenaar: eerste })
+      teamId = start.teamId
+      for (let poging = 1; !teamId; poging++) {
+        if (poging > MAX_CONTROLES) throw new Error('Het aanmaken van het team duurt te lang (meer dan 15 minuten)')
+        yield context.df.createTimer(new Date(context.df.currentUtcDateTime.getTime() + WACHTTIJD_MS))
+        const stand = yield doe('controleerOperatie', start.operatie)
+        if (stand.status === 'succeeded') {
+          teamId = stand.teamId
+          if (!teamId) throw new Error('Teams gaf geen team-id terug')
+        } else if (stand.status === 'failed') {
+          throw new Error(`Teams meldt dat het aanmaken is mislukt: ${stand.fout ?? 'onbekende fout'}`)
+        }
+      }
+
+      zet('Informatiebeheerders toevoegen')
+      for (const eigenaar of anderen) {
+        try {
+          yield doe('voegEigenaarToe', { teamId, eigenaar })
+        } catch (e) {
+          waarschuwingen.push(`Informatiebeheerder ${eigenaar.naam} niet toegevoegd: ${foutTekst(e)}`)
+        }
+      }
+
+      if (aanvraag.kanalen.length) {
+        zet('Kanalen aanmaken')
+        const bestaande = yield doe('haalKanalenOp', teamId)
+        for (const kanaal of aanvraag.kanalen) {
+          const bestaand = bestaande.find((c) => c.naam.toLowerCase() === kanaal.naam.toLowerCase())
+          try {
+            const { id } = bestaand ?? (yield doe('maakKanaal', { teamId, kanaal, eigenaar: eerste }))
+            if (kanaal.prive) yield* kanaalEigenaren(doe, teamId, { id, naam: kanaal.naam }, anderen, waarschuwingen)
+          } catch (e) {
+            waarschuwingen.push(`Kanaal "${kanaal.naam}" niet aangemaakt: ${foutTekst(e)}`)
+          }
+        }
+      }
+
+      zet('Teamlink ophalen')
+      const { teamUrl } = yield doe('teamGegevens', teamId)
+      zet('Klaar')
+      return {
+        gelukt: true,
+        teamId,
+        teamUrl,
+        waarschuwingen,
+        samenvatting: samenvatting(
+          'Team aangemaakt met de informatiebeheerders als eigenaar. De eigenaren uit de aanvraag worden toegevoegd bij Vrijgegeven.',
+          waarschuwingen,
+        ),
+      }
+    } catch (e) {
+      const fout = foutTekst(e)
+      zet('Mislukt')
+      return { gelukt: false, teamId, waarschuwingen, fout, samenvatting: samenvatting(`Aanmaken van het team is mislukt: ${fout}`, waarschuwingen) }
+    }
+  }
+
+/**
+ * Vrijgeven: de eigenaren uit de aanvraag krijgen toegang tot het team en tot alle privékanalen.
+ * Uitvoer: { gelukt, teamId, teamUrl?, toegevoegd: string[], waarschuwingen: string[], fout?, samenvatting }
+ */
+export const maakVrijgeefOrchestratie = (retry) =>
+  function* teamsVrijgeven(context) {
+    const aanvraag = context.df.getInput()
+    const { doe, zet } = hulp(context, retry)
+    const { teamId } = aanvraag
+    const waarschuwingen = []
+
+    try {
+      zet('Eigenaren opzoeken')
+      const { eigenaren, nietGevonden } = yield doe('bepaalEigenaren', aanvraag.eigenaren)
+      for (const n of nietGevonden) waarschuwingen.push(`Eigenaar overgeslagen: ${n}`)
+
+      zet('Eigenaren toevoegen')
+      const toegevoegd = []
+      for (const eigenaar of eigenaren) {
+        try {
+          yield doe('voegEigenaarToe', { teamId, eigenaar })
+          toegevoegd.push(eigenaar)
+        } catch (e) {
+          waarschuwingen.push(`Eigenaar ${eigenaar.naam} niet toegevoegd: ${foutTekst(e)}`)
+        }
+      }
+      if (!toegevoegd.length) throw new Error('Geen enkele eigenaar kon aan het team worden toegevoegd')
+
+      zet('Privékanalen bijwerken')
+      const kanalen = yield doe('haalKanalenOp', teamId)
+      for (const kanaal of kanalen.filter((c) => c.prive)) {
+        yield* kanaalEigenaren(doe, teamId, kanaal, toegevoegd, waarschuwingen)
+      }
+
+      zet('Teamlink ophalen')
+      const { teamUrl } = yield doe('teamGegevens', teamId)
+      zet('Klaar')
+      return {
+        gelukt: true,
+        teamId,
+        teamUrl,
+        toegevoegd: toegevoegd.map((e) => e.naam),
+        waarschuwingen,
+        samenvatting: samenvatting(`Vrijgegeven aan ${toegevoegd.map((e) => e.naam).join(', ')}.`, waarschuwingen),
+      }
+    } catch (e) {
+      const fout = foutTekst(e)
+      zet('Mislukt')
+      return { gelukt: false, teamId, toegevoegd: [], waarschuwingen, fout, samenvatting: samenvatting(`Vrijgeven is mislukt: ${fout}`, waarschuwingen) }
+    }
+  }

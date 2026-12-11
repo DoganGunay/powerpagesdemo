@@ -120,17 +120,21 @@ beveiligingsgroep op de omgeving in het Power Platform-beheercentrum.
 De map `azure-functions/zoek-gebruikers` (zoeken via Microsoft Graph) wordt niet meer gebruikt. Hij staat er nog als
 alternatief voor als je de hele tenant wilt doorzoeken in plaats van alleen de gebruikers in de omgeving.
 
-## Achtergrondproces (volgende stap)
+## Achtergrondproces
 
-Contract voor de Logic App / Azure Function:
+Het aanmaken en vrijgeven van het team staat in [`azure-functions/teams-proces`](azure-functions/teams-proces/README.md):
+een Azure Function (Durable Functions) die via Microsoft Graph werkt, aangeroepen door een Logic App die reageert op de
+status in Dataverse.
 
-1. **Trigger:** Dataverse *When a row is added, modified* op `zs_teamsaanvraag`, filter `zs_status eq 100000002` (Goedgekeurd).
-2. **Team maken** via Microsoft Graph (`POST /teams`) met `zs_naam`, `zs_omschrijving` en kanalen uit `zs_kanalen`
-   (JSON `[{naam,omschrijving,prive}]`). Eigenaren zijn in deze stap **alleen de informatiebeheerders**.
-3. **Terugschrijven:** `zs_teamid`, `zs_teamurl` en `zs_status = 100000003` (Aangemaakt).
-4. De informatiebeheerder controleert het team en zet de aanvraag op **Vrijgegeven** (`100000004`).
-5. **Tweede trigger** op `zs_status eq 100000004` (Vrijgegeven): voeg de echte eigenaren uit `zs_eigenaren` toe
-   (JSON `[{naam,email,id,entraId}]`, `email` = UPN, `entraId` = Entra object-ID) en stuur ze eventueel een bericht.
+1. **Goedgekeurd** (`100000002`): de Function maakt het team met alleen de **informatiebeheerders** als eigenaar en
+   maakt de kanalen uit `zs_kanalen`. De Logic App schrijft `zs_teamid` en `zs_teamurl` terug en zet de status op
+   **Aangemaakt** (`100000003`).
+2. De informatiebeheerder controleert het team in Teams.
+3. **Vrijgegeven** (`100000004`): de Function voegt de eigenaren uit `zs_eigenaren` (JSON `[{naam,email,id,entraId}]`)
+   toe aan het team en aan alle privékanalen.
+
+Mislukt een stap, dan blijft de status staan en komt de reden in *Toelichting informatiebeheer*. Een nieuwe poging
+start je met *Resubmit* op de run in de Logic App.
 
 ## Statuswaarden
 
@@ -154,6 +158,7 @@ src/
   services/aanvraagService.ts  Dataverse- en demo-implementatie
   services/gebruikersService.ts  personen zoeken in de Dataverse-tabel User of demo-adresboek
   components/PersoonZoeker.tsx   personenkiezer voor verantwoordelijke en eigenaren
+azure-functions/teams-proces     achtergrondproces: team aanmaken en vrijgeven via Microsoft Graph
 azure-functions/zoek-gebruikers  (niet in gebruik) alternatief: zoeken via Microsoft Graph
   pages/                     Start, NieuweAanvraag (wizard), MijnAanvragen, AanvraagDetail, Beheer (kanban)
 dataverse/setup-dataverse.mjs  maakt tabel en kolommen aan via de Dataverse Web API
