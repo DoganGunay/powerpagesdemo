@@ -1,7 +1,7 @@
 import { useMemo, useState, type DragEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon, TYPE_ICON } from '../components/Icon'
-import { AFDELINGEN, BORD_KOLOMMEN, STATUSSEN, TYPE_TEAM, label, statusDef } from '../data/options'
+import { AFDELINGEN, BORD_KOLOMMEN, STATUS_OVERGANGEN, TYPE_TEAM, kiesbareStatussen, label, magNaarStatus, statusDef } from '../data/options'
 import { aanvraagService } from '../services/aanvraagService'
 import { initials } from '../services/auth'
 import { formatRelatief, useAanvragen } from '../hooks'
@@ -37,6 +37,10 @@ export default function Beheer() {
 
   const verplaats = async (a: Aanvraag, status: StatusKey, notitie?: string) => {
     if (a.status === status) return
+    if (!magNaarStatus(a.status, status)) {
+      melding(`Van "${statusDef(a.status).label}" kan een aanvraag niet naar "${statusDef(status).label}".`)
+      return
+    }
     if (status === 'afgewezen' && notitie === undefined) {
       setAfwijzen({ aanvraag: a, notitie: a.beoordelingsnotitie ?? '' })
       return
@@ -66,6 +70,9 @@ export default function Beheer() {
     if (a) verplaats(a, status)
   }
 
+  const gesleept = sleepId ? items.find((x) => x.id === sleepId) : undefined
+  const magDrop = (key: StatusKey) => !!gesleept && magNaarStatus(gesleept.status, key) && gesleept.status !== key
+
   const openstaand = items.filter((a) => a.status === 'nieuw').length
 
   return (
@@ -74,7 +81,7 @@ export default function Beheer() {
         <div>
           <h1 style={{ margin: 0 }}>Aanvragen beoordelen</h1>
           <p className="muted" style={{ margin: 0 }}>
-            Sleep een kaart naar de volgende stap of open de aanvraag om deze te controleren.
+            Sleep een kaart naar de volgende stap of open de aanvraag om deze te controleren. Een aanvraag gaat steeds één stap verder; alleen van In behandeling kan hij terug naar Nieuwe aanvraag.
             {openstaand > 0 && <> Er {openstaand === 1 ? 'wacht 1 nieuwe aanvraag' : `wachten ${openstaand} nieuwe aanvragen`}.</>}
           </p>
         </div>
@@ -106,10 +113,13 @@ export default function Beheer() {
           return (
             <section
               key={key}
-              className={`column ${key === 'afgewezen' ? 'afgewezen' : ''} ${over === key ? 'drop-target' : ''}`}
+              className={`column ${key === 'afgewezen' ? 'afgewezen' : ''} ${over === key && magDrop(key) ? 'drop-target' : ''} ${gesleept && !magDrop(key) && gesleept.status !== key ? 'drop-blocked' : ''}`}
               style={{ ['--col' as string]: `var(--s-${key})` }}
               aria-label={def.label}
-              onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (over !== key) setOver(key) }}
+              onDragOver={(e) => {
+                if (!magDrop(key)) return
+                e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (over !== key) setOver(key)
+              }}
               onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null) }}
               onDrop={(e) => onDrop(e, key)}
             >
@@ -177,7 +187,7 @@ function KanbanKaart({
   onStatus: (s: StatusKey) => void
 }) {
   return (
-    <article className={`kcard ${dragging ? 'dragging' : ''}`} draggable onDragStart={onDragStart} onDragEnd={onDragEnd}>
+    <article className={`kcard ${dragging ? 'dragging' : ''}`} draggable={STATUS_OVERGANGEN[a.status].length > 0} onDragStart={onDragStart} onDragEnd={onDragEnd}>
       <div className="row" style={{ gap: 6 }}>
         <span className="k-num">{a.nummer}</span>
         <span className="spacer" />
@@ -202,10 +212,12 @@ function KanbanKaart({
           ))}
         </span>
       </div>
-      <label className="sr-only" htmlFor={`st-${a.id}`}>Status van {a.naam}</label>
-      <select id={`st-${a.id}`} value={a.status} onChange={(e) => onStatus(e.target.value as StatusKey)}>
-        {STATUSSEN.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-      </select>
+      {STATUS_OVERGANGEN[a.status].length > 0 && (<>
+        <label className="sr-only" htmlFor={`st-${a.id}`}>Status van {a.naam}</label>
+        <select id={`st-${a.id}`} value={a.status} onChange={(e) => onStatus(e.target.value as StatusKey)}>
+          {kiesbareStatussen(a.status).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+        </select>
+      </>)}
     </article>
   )
 }

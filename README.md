@@ -20,6 +20,15 @@ en wordt met de **PAC CLI** naar Power Pages gebracht.
 De informatiebeheerder zet de status in het formulier of sleept de kaart op het bord. *Goedgekeurd → Aangemaakt*
 wordt gezet door het achtergrondproces (Logic App / Azure Function).
 
+Regels voor de status (`STATUS_OVERGANGEN` in `src/data/options.ts`):
+
+- Een aanvraag schuift steeds één stap op en gaat nooit terug. De enige uitzondering is *In behandeling → Nieuwe aanvraag*.
+- Afwijzen kan alleen vanuit *In behandeling*. *Afgewezen* en *Vrijgegeven* zijn eindstatussen.
+- Vanaf *Goedgekeurd* is het formulier alleen-lezen; alleen de toelichting voor de aanvrager kan nog wijzigen.
+
+De portal controleert dit in de app en in de service-laag. Dataverse zelf dwingt het nog niet af; daarvoor is later
+een plug-in of Power Automate-controle nodig.
+
 **Velden:** Type team (Project, Kennis, Overleg, Samenwerking), Naam van het team (met voorvoegsel PRJ/KEN/OVL/SAM),
 Afdeling, Verantwoordelijke, Thema, Eigenaren (minimaal 2), Aan te maken kanalen (incl. privékanalen), Omschrijving.
 
@@ -116,11 +125,12 @@ alternatief voor als je de hele tenant wilt doorzoeken in plaats van alleen de g
 Contract voor de Logic App / Azure Function:
 
 1. **Trigger:** Dataverse *When a row is added, modified* op `zs_teamsaanvraag`, filter `zs_status eq 100000002` (Goedgekeurd).
-2. **Team maken** via Microsoft Graph (`POST /teams`) met `zs_naam`, `zs_omschrijving`, eigenaren uit `zs_eigenaren`
-   (JSON `[{naam,email,id,entraId}]`, `email` = UPN, `entraId` = Entra object-ID) en kanalen uit `zs_kanalen` (JSON `[{naam,omschrijving,prive}]`).
+2. **Team maken** via Microsoft Graph (`POST /teams`) met `zs_naam`, `zs_omschrijving` en kanalen uit `zs_kanalen`
+   (JSON `[{naam,omschrijving,prive}]`). Eigenaren zijn in deze stap **alleen de informatiebeheerders**.
 3. **Terugschrijven:** `zs_teamid`, `zs_teamurl` en `zs_status = 100000003` (Aangemaakt).
-4. De informatiebeheerder controleert het team en zet de aanvraag op **Vrijgegeven** (`100000004`); optioneel stuurt een
-   tweede flow dan een bericht naar de eigenaren.
+4. De informatiebeheerder controleert het team en zet de aanvraag op **Vrijgegeven** (`100000004`).
+5. **Tweede trigger** op `zs_status eq 100000004` (Vrijgegeven): voeg de echte eigenaren uit `zs_eigenaren` toe
+   (JSON `[{naam,email,id,entraId}]`, `email` = UPN, `entraId` = Entra object-ID) en stuur ze eventueel een bericht.
 
 ## Statuswaarden
 
