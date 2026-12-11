@@ -153,7 +153,7 @@ export default function AanvraagDetail() {
             setVerantwoordelijke(p)
             if (p) set('verantwoordelijke', p)
           }} />
-        {!verantwoordelijke && <span className="error">Kies een verantwoordelijke uit Entra ID.</span>}
+        {!verantwoordelijke && <span className="error">Kies een verantwoordelijke.</span>}
       </div>
       <div className="field">
         <label htmlFor="d-oms">Omschrijving</label>
