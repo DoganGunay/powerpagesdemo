@@ -56,9 +56,13 @@ export const maakAanmaakOrchestratie = (retry) =>
 
     try {
       zet('Informatiebeheerders opzoeken')
-      const kandidaten = yield doe('bepaalInformatiebeheerders')
+      // Oudere versies gaven een lijst terug; bij replay van een lopende orchestratie kan die nog voorkomen.
+      const resultaat = yield doe('bepaalInformatiebeheerders')
+      const kandidaten = Array.isArray(resultaat) ? resultaat : (resultaat?.personen ?? [])
+      const zonderEmail = Array.isArray(resultaat) ? [] : (resultaat?.zonderEmail ?? [])
+      for (const n of zonderEmail) waarschuwingen.push(`Informatiebeheerder overgeslagen: ${n} (contactpersoon zonder e-mailadres)`)
       if (!kandidaten.length)
-        throw new Error('Geen informatiebeheerders ingesteld (INFORMATIEBEHEERDERS of INFORMATIEBEHEERDERS_GROEP_ID)')
+        throw new Error('Geen informatiebeheerders gevonden: wijs in Power Pages de webrol Informatiebeheerder toe')
       const { eigenaren, nietGevonden } = yield doe('bepaalEigenaren', kandidaten)
       for (const n of nietGevonden) waarschuwingen.push(`Informatiebeheerder overgeslagen: ${n}`)
       if (!eigenaren.length) throw new Error('Geen van de informatiebeheerders is gevonden in Entra ID')

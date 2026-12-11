@@ -2,6 +2,7 @@
 // Elke stap is los te herhalen: de orchestrator roept ze aan met een retrybeleid.
 import { graph, alles, eigenaarLid, odataTekst, GRAPH } from './graph.js'
 import { hoortBijAanvraag, teamBeschrijving, leesPersonenLijst } from './aanvraag.js'
+import { haalWebrolContacten } from './dataverse.js'
 
 const ZICHTBAARHEID = () => (process.env.TEAMS_ZICHTBAARHEID === 'public' ? 'public' : 'private')
 
@@ -21,30 +22,47 @@ export const bepaalEigenaren = async (personen) => {
       undefined,
       { toegestaan: [404] },
     )
-    if (status === 404) nietGevonden.push(`${e.naam} (niet gevonden in Entra ID)`)
-    else if (body.accountEnabled === false) nietGevonden.push(`${e.naam} (account uitgeschakeld)`)
-    else if (!eigenaren.some((x) => x.entraId === body.id)) eigenaren.push({ naam: body.displayName ?? e.naam, entraId: body.id })
+    let gebruiker = status === 404 ? undefined : body
+    if (!gebruiker && !e.entraId && e.upn) {
+      // Het e-mailadres van een contactpersoon is meestal de UPN; anders zoeken op het mailadres.
+      const filter = `mail eq '${odataTekst(e.upn)}' or proxyAddresses/any(p:p eq 'smtp:${odataTekst(e.upn)}')`
+      const { body: lijst } = await graph(
+        'GET',
+        `/users?$filter=${encodeURIComponent(filter)}&$select=id,displayName,accountEnabled&$count=true`,
+        undefined,
+        { headers: { ConsistencyLevel: 'eventual' } },
+      )
+      gebruiker = lijst?.value?.length === 1 ? lijst.value[0] : undefined
+    }
+    if (!gebruiker) nietGevonden.push(`${e.naam} (niet gevonden in Entra ID)`)
+    else if (gebruiker.accountEnabled === false) nietGevonden.push(`${e.naam} (account uitgeschakeld)`)
+    else if (!eigenaren.some((x) => x.entraId === gebruiker.id))
+      eigenaren.push({ naam: gebruiker.displayName ?? e.naam, entraId: gebruiker.id })
   }
   return { eigenaren, nietGevonden }
 }
 
 /**
- * De informatiebeheerders worden de eerste eigenaren van een nieuw team. Ze komen uit app-instelling
- * INFORMATIEBEHEERDERS_GROEP_ID (Entra-groep, leden incl. geneste groepen) en/of INFORMATIEBEHEERDERS
- * (UPN's of object-ID's, gescheiden door komma's).
- * @returns {{naam: string, upn?: string, entraId?: string}[]}
+ * De informatiebeheerders worden de eerste eigenaren van een nieuw team. Bron: de contactpersonen met de
+ * Power Pages-webrol Informatiebeheerder (DATAVERSE_URL + INFORMATIEBEHEERDER_WEBROL_ID). Optioneel aangevuld met
+ * INFORMATIEBEHEERDERS_GROEP_ID (Entra-groep) en INFORMATIEBEHEERDERS (UPN's of object-ID's).
+ * @returns {{ personen: {naam: string, upn?: string, entraId?: string}[], zonderEmail: string[] }}
  */
 export const bepaalInformatiebeheerders = async () => {
-  const personen = leesPersonenLijst(process.env.INFORMATIEBEHEERDERS)
+  const webrol = await haalWebrolContacten()
+  const personen = [...(webrol?.personen ?? [])]
+  const voegToe = (p) => {
+    if (!personen.some((x) => (p.entraId && x.entraId === p.entraId) || (p.upn && x.upn === p.upn))) personen.push(p)
+  }
+  leesPersonenLijst(process.env.INFORMATIEBEHEERDERS).forEach(voegToe)
   const groepId = (process.env.INFORMATIEBEHEERDERS_GROEP_ID ?? '').trim()
   if (groepId) {
     const leden = await alles(`/groups/${encodeURIComponent(groepId)}/transitiveMembers?$select=id,displayName&$top=100`)
     for (const lid of leden) {
-      if (lid['@odata.type'] !== '#microsoft.graph.user') continue
-      if (!personen.some((p) => p.entraId === lid.id)) personen.push({ naam: lid.displayName ?? lid.id, entraId: lid.id })
+      if (lid['@odata.type'] === '#microsoft.graph.user') voegToe({ naam: lid.displayName ?? lid.id, entraId: lid.id })
     }
   }
-  return personen
+  return { personen, zonderEmail: webrol?.zonderEmail ?? [] }
 }
 
 /**
