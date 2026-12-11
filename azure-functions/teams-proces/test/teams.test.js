@@ -54,9 +54,9 @@ test('kanaalNaam volgt de Teams-regels', () => {
 })
 
 test('teamBeschrijving blijft onder 1024 tekens en eindigt op het kenmerk', () => {
-  const b = teamBeschrijving({ omschrijving: 'x'.repeat(2000), kenmerk: 'TA-0007' })
+  const b = teamBeschrijving({ omschrijving: 'x'.repeat(2000), kenmerk: 'TA-0007', aanvraagId: ID })
   assert.ok(b.length <= 1024)
-  assert.ok(b.endsWith('(Teams-aanvraag TA-0007)'))
+  assert.ok(b.endsWith(`(Teams-aanvraag TA-0007) [aanvraag:${ID}]`))
 })
 
 // --- Graph nabootsen ---
@@ -87,10 +87,11 @@ test('startTeam stuurt één eigenaar mee en geeft de operatie terug', async () 
   assert.equal(post.members[0]['user@odata.bind'], `https://graph.microsoft.com/v1.0/users('${E1}')`)
   assert.equal(post.visibility, 'private')
   assert.match(post.description, /Teams-aanvraag TA-0007/)
+  assert.ok(post.description.includes(`[aanvraag:${ID}]`))
 })
 
 test('startTeam hergebruikt het eigen team en weigert een vreemd team met dezelfde naam', async () => {
-  nepGraph([['GET', /^\/groups\?/, () => [200, { value: [{ id: 'G1', description: 'x (Teams-aanvraag TA-0007)', resourceProvisioningOptions: ['Team'] }] }]]])
+  nepGraph([['GET', /^\/groups\?/, () => [200, { value: [{ id: 'G1', description: `x (Teams-aanvraag TA-0007) [aanvraag:${ID}]`, resourceProvisioningOptions: ['Team'] }] }]]])
   assert.deepEqual(await stappen.startTeam({ aanvraag: leesAanvraag(rij()), eigenaar: { entraId: E1 } }), { teamId: 'G1' })
   nepGraph([['GET', /^\/groups\?/, () => [200, { value: [{ id: 'G2', description: 'iets anders', resourceProvisioningOptions: ['Team'] }] }]]])
   await assert.rejects(stappen.startTeam({ aanvraag: leesAanvraag(rij()), eigenaar: { entraId: E1 } }), /al een ander team/)
@@ -244,4 +245,50 @@ test('bepaalInformatiebeheerders combineert lijst en groep', async () => {
   assert.deepEqual(leesPersonenLijst(''), [])
   delete process.env.INFORMATIEBEHEERDERS
   delete process.env.INFORMATIEBEHEERDERS_GROEP_ID
+})
+
+test('startTeam: TA-1000 herkent het team van TA-10000 niet als eigen team', async () => {
+  const ANDER = '99999999-2222-3333-4444-555555555555'
+  nepGraph([['GET', /^\/groups\?/, () => [200, { value: [{ id: 'G3', description: `x (Teams-aanvraag TA-10000) [aanvraag:${ANDER}]`, resourceProvisioningOptions: ['Team'] }] }]]])
+  await assert.rejects(
+    stappen.startTeam({ aanvraag: leesAanvraag(rij({ zs_nummer: 'TA-1000' })), eigenaar: { entraId: E1 } }),
+    /al een ander team/,
+  )
+})
+
+test('voegEigenaarToe: bestaand lid wordt bij 409 gepromoveerd tot eigenaar', async () => {
+  const aanroepen = nepGraph([
+    ['POST', /^\/teams\/T1\/members$/, () => [409, { error: { message: 'al lid' } }]],
+    ['GET', /^\/teams\/T1\/members$/, () => [200, { value: [{ id: 'M0', userId: E2, roles: ['owner'] }],
+      '@odata.nextLink': 'https://graph.microsoft.com/v1.0/teams/T1/members?$skiptoken=2' }]],
+    ['GET', /^\/teams\/T1\/members\?\$skiptoken=2$/, () => [200, { value: [{ id: 'M1', userId: E1, roles: [] }] }]],
+    ['PATCH', /^\/teams\/T1\/members\/M1$/, () => [200, {}]],
+  ])
+  assert.equal(await stappen.voegEigenaarToe({ teamId: 'T1', eigenaar: { entraId: E1 } }), 'gepromoveerd')
+  const patch = aanroepen.find((a) => a.methode === 'PATCH')
+  assert.deepEqual(patch.body.roles, ['owner'])
+})
+
+test('voegEigenaarToe: al eigenaar of nieuw lid geeft geen PATCH', async () => {
+  let aanroepen = nepGraph([
+    ['POST', /\/members$/, () => [409, {}]],
+    ['GET', /\/members$/, () => [200, { value: [{ id: 'M1', userId: E1, roles: ['owner'] }] }]],
+  ])
+  assert.equal(await stappen.voegKanaalEigenaarToe({ teamId: 'T1', kanaalId: 'K1', eigenaar: { entraId: E1 } }), 'alEigenaar')
+  assert.ok(!aanroepen.some((a) => a.methode === 'PATCH'))
+  assert.equal(aanroepen[0].pad, '/teams/T1/channels/K1/members')
+  aanroepen = nepGraph([['POST', /\/members$/, () => [201, { id: 'M2' }]]])
+  assert.equal(await stappen.voegEigenaarToe({ teamId: 'T1', eigenaar: { entraId: E1 } }), 'toegevoegd')
+})
+
+test('haalKanalenOp volgt alle pagina\'s', async () => {
+  nepGraph([
+    ['GET', /^\/teams\/T1\/channels\?\$select/, () => [200, { value: [{ id: 'K1', displayName: 'General', membershipType: 'standard' }],
+      '@odata.nextLink': 'https://graph.microsoft.com/v1.0/teams/T1/channels?$skiptoken=2' }]],
+    ['GET', /^\/teams\/T1\/channels\?\$skiptoken=2$/, () => [200, { value: [{ id: 'K2', displayName: 'Directie', membershipType: 'private' }] }]],
+  ])
+  assert.deepEqual(await stappen.haalKanalenOp('T1'), [
+    { id: 'K1', naam: 'General', prive: false },
+    { id: 'K2', naam: 'Directie', prive: true },
+  ])
 })

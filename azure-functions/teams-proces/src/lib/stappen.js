@@ -1,7 +1,7 @@
 // De losse stappen (activity functions) van het aanmaken van een team via Microsoft Graph.
 // Elke stap is los te herhalen: de orchestrator roept ze aan met een retrybeleid.
-import { graph, eigenaarLid, odataTekst, GRAPH } from './graph.js'
-import { kenmerkTekst, teamBeschrijving, leesPersonenLijst } from './aanvraag.js'
+import { graph, alles, eigenaarLid, odataTekst, GRAPH } from './graph.js'
+import { hoortBijAanvraag, teamBeschrijving, leesPersonenLijst } from './aanvraag.js'
 
 const ZICHTBAARHEID = () => (process.env.TEAMS_ZICHTBAARHEID === 'public' ? 'public' : 'private')
 
@@ -38,14 +38,10 @@ export const bepaalInformatiebeheerders = async () => {
   const personen = leesPersonenLijst(process.env.INFORMATIEBEHEERDERS)
   const groepId = (process.env.INFORMATIEBEHEERDERS_GROEP_ID ?? '').trim()
   if (groepId) {
-    let volgende = `/groups/${encodeURIComponent(groepId)}/transitiveMembers?$select=id,displayName&$top=100`
-    while (volgende) {
-      const { body } = await graph('GET', volgende)
-      for (const lid of body?.value ?? []) {
-        if (lid['@odata.type'] !== '#microsoft.graph.user') continue
-        if (!personen.some((p) => p.entraId === lid.id)) personen.push({ naam: lid.displayName ?? lid.id, entraId: lid.id })
-      }
-      volgende = body?.['@odata.nextLink']
+    const leden = await alles(`/groups/${encodeURIComponent(groepId)}/transitiveMembers?$select=id,displayName&$top=100`)
+    for (const lid of leden) {
+      if (lid['@odata.type'] !== '#microsoft.graph.user') continue
+      if (!personen.some((p) => p.entraId === lid.id)) personen.push({ naam: lid.displayName ?? lid.id, entraId: lid.id })
     }
   }
   return personen
@@ -58,12 +54,9 @@ export const bepaalInformatiebeheerders = async () => {
  */
 export const zoekBestaandTeam = async (aanvraag) => {
   const filter = `displayName eq '${odataTekst(aanvraag.naam)}'`
-  const { body } = await graph(
-    'GET',
-    `/groups?$filter=${encodeURIComponent(filter)}&$select=id,description,resourceProvisioningOptions`,
-  )
-  const teams = (body?.value ?? []).filter((g) => (g.resourceProvisioningOptions ?? []).includes('Team'))
-  const eigen = teams.find((g) => (g.description ?? '').includes(kenmerkTekst(aanvraag.kenmerk)))
+  const groepen = await alles(`/groups?$filter=${encodeURIComponent(filter)}&$select=id,description,resourceProvisioningOptions`)
+  const teams = groepen.filter((g) => (g.resourceProvisioningOptions ?? []).includes('Team'))
+  const eigen = teams.find((g) => hoortBijAanvraag(g.description, aanvraag.aanvraagId))
   if (eigen) return { teamId: eigen.id }
   return teams.length ? { conflict: true } : {}
 }
@@ -105,16 +98,33 @@ export const controleerOperatie = async (operatie) => {
   }
 }
 
-/** Voegt een eigenaar toe aan het team. 409 (al lid) telt als gelukt. */
-export const voegEigenaarToe = async ({ teamId, eigenaar }) => {
-  await graph('POST', `/teams/${teamId}/members`, eigenaarLid(eigenaar.entraId), { toegestaan: [409] })
-  return true
+/**
+ * Maakt iemand eigenaar van een team of privékanaal (`ledenPad` = .../members). Is de persoon al lid,
+ * dan geeft Graph 409 en verandert er niets; dan zoeken we het lidmaatschap op en zetten we de rol met
+ * PATCH op eigenaar.
+ * @returns {'toegevoegd'|'gepromoveerd'|'alEigenaar'}
+ */
+export const maakEigenaar = async (ledenPad, entraId) => {
+  const res = await graph('POST', ledenPad, eigenaarLid(entraId), { toegestaan: [409] })
+  if (res.status !== 409) return 'toegevoegd'
+  const id = String(entraId).toLowerCase()
+  const lid = (await alles(ledenPad)).find((m) => String(m.userId ?? '').toLowerCase() === id)
+  if (!lid) throw new Error(`Graph meldt dat ${entraId} al lid is, maar het lidmaatschap is niet te vinden`)
+  if ((lid.roles ?? []).includes('owner')) return 'alEigenaar'
+  await graph('PATCH', `${ledenPad}/${lid.id}`, {
+    '@odata.type': '#microsoft.graph.aadUserConversationMember',
+    roles: ['owner'],
+  })
+  return 'gepromoveerd'
 }
+
+/** Maakt een persoon eigenaar van het team. */
+export const voegEigenaarToe = ({ teamId, eigenaar }) => maakEigenaar(`/teams/${teamId}/members`, eigenaar.entraId)
 
 /** @returns {{ id: string, naam: string, prive: boolean }[]} */
 export const haalKanalenOp = async (teamId) => {
-  const { body } = await graph('GET', `/teams/${teamId}/channels?$select=id,displayName,membershipType`)
-  return (body?.value ?? []).map((c) => ({ id: c.id, naam: c.displayName, prive: c.membershipType === 'private' }))
+  const kanalen = await alles(`/teams/${teamId}/channels?$select=id,displayName,membershipType`)
+  return kanalen.map((c) => ({ id: c.id, naam: c.displayName, prive: c.membershipType === 'private' }))
 }
 
 /**
@@ -137,12 +147,9 @@ export const maakKanaal = async ({ teamId, kanaal, eigenaar }) => {
   return { id: bestaand.id }
 }
 
-export const voegKanaalEigenaarToe = async ({ teamId, kanaalId, eigenaar }) => {
-  await graph('POST', `/teams/${teamId}/channels/${kanaalId}/members`, eigenaarLid(eigenaar.entraId), {
-    toegestaan: [409],
-  })
-  return true
-}
+/** Maakt een persoon eigenaar van een privékanaal (hij moet al lid van het team zijn). */
+export const voegKanaalEigenaarToe = ({ teamId, kanaalId, eigenaar }) =>
+  maakEigenaar(`/teams/${teamId}/channels/${kanaalId}/members`, eigenaar.entraId)
 
 /** @returns {{ teamId: string, teamUrl: string }} */
 export const teamGegevens = async (teamId) => {

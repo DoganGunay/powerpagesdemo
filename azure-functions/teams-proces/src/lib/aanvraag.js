@@ -94,7 +94,7 @@ export const leesAanvraag = (rij, { status: verwacht = STATUS_GOEDGEKEURD, teamV
 
   return {
     aanvraagId: aanvraagId.toLowerCase(),
-    // Het kenmerk komt in de beschrijving van het team; zo herkennen we bij een herhaling ons eigen team.
+    // Leesbaar kenmerk voor meldingen en de teambeschrijving.
     kenmerk: String(rij.zs_nummer ?? '').trim() || aanvraagId.toLowerCase(),
     naam,
     omschrijving: String(rij.zs_omschrijving ?? '').trim(),
@@ -106,9 +106,18 @@ export const leesAanvraag = (rij, { status: verwacht = STATUS_GOEDGEKEURD, teamV
 
 export const kenmerkTekst = (kenmerk) => `Teams-aanvraag ${kenmerk}`
 
-/** Beschrijving van het team (max. 1024 tekens), met het kenmerk van de aanvraag aan het eind. */
+/**
+ * Vaste, afgebakende markering met de GUID van de aanvraag. Hieraan herkennen we bij een herhaling ons eigen team;
+ * de GUID is uniek en onveranderlijk, en door de haken matcht TA-1000 nooit op TA-10000.
+ */
+export const aanvraagMarkering = (aanvraagId) => `[aanvraag:${String(aanvraagId).toLowerCase()}]`
+
+export const hoortBijAanvraag = (beschrijving, aanvraagId) =>
+  String(beschrijving ?? '').toLowerCase().includes(aanvraagMarkering(aanvraagId))
+
+/** Beschrijving van het team (max. 1024 tekens), met het kenmerk en de markering van de aanvraag aan het eind. */
 export const teamBeschrijving = (aanvraag) => {
-  const staart = `(${kenmerkTekst(aanvraag.kenmerk)})`
+  const staart = `(${kenmerkTekst(aanvraag.kenmerk)}) ${aanvraagMarkering(aanvraag.aanvraagId)}`
   const ruimte = 1024 - staart.length - 1
   const tekst = aanvraag.omschrijving.length > ruimte ? `${aanvraag.omschrijving.slice(0, ruimte - 1)}…` : aanvraag.omschrijving
   return tekst ? `${tekst} ${staart}` : staart
