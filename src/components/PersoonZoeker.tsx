@@ -125,7 +125,7 @@ export function PersoonZoeker({ id, onKies, uitsluiten = [], placeholder = 'Zoek
       {toonLijst && (
         <ul className="people-results" id={lijstId} role="listbox">
           {fout && <li className="people-empty error">{fout}</li>}
-          {!fout && !bezig && zichtbaar.length === 0 && <li className="people-empty">Geen personen gevonden in Entra ID.</li>}
+          {!fout && !bezig && zichtbaar.length === 0 && <li className="people-empty">Geen personen gevonden.</li>}
           {!fout && zichtbaar.map((p, i) => (
             <li
               key={p.id ?? p.email}
@@ -148,7 +148,7 @@ export function PersoonZoeker({ id, onKies, uitsluiten = [], placeholder = 'Zoek
           ))}
         </ul>
       )}
-      <span className="hint">Typ minimaal {MIN_TEKENS} tekens om te zoeken in Microsoft Entra ID.</span>
+      <span className="hint">Typ minimaal {MIN_TEKENS} tekens om een collega te zoeken.</span>
     </div>
   )
 }

@@ -48,7 +48,7 @@ function validate(stap: number, f: FormState): Errors {
   if (stap === 1) {
     if (!f.afdeling) e.afdeling = 'Kies een afdeling.'
     if (!f.thema) e.thema = 'Kies een thema.'
-    if (!f.verantwoordelijke) e.verantwoordelijke = 'Kies de verantwoordelijke uit Entra ID.'
+    if (!f.verantwoordelijke) e.verantwoordelijke = 'Kies de verantwoordelijke.'
   }
   if (stap === 2 && f.eigenaren.length < 2) e.eigenaren = 'Een team heeft minimaal twee eigenaren nodig.'
   return e
