@@ -395,3 +395,12 @@ main { padding-block: 32px 64px; }
   .stepper { gap: 2px; padding: 4px; }
   .stepper li { padding: 4px 6px; }
 }
+
+/* Korte melding terwijl de automatische Entra ID-aanmelding doorstuurt */
+.sso-bezig {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  font-family: inherit;
+  color: #555;
+}
