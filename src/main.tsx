@@ -7,10 +7,7 @@ import './styles/theme.css'
 
 const root = createRoot(document.getElementById('root')!)
 
-if (probeerAutomatischAanmelden()) {
-  // Doorsturen naar Entra ID loopt; toon alleen een korte melding.
-  root.render(<div className="sso-bezig" role="status">Bezig met aanmelden…</div>)
-} else {
+const renderApp = () =>
   root.render(
     <StrictMode>
       <BrowserRouter>
@@ -18,4 +15,10 @@ if (probeerAutomatischAanmelden()) {
       </BrowserRouter>
     </StrictMode>,
   )
+
+if (probeerAutomatischAanmelden(renderApp)) {
+  // Doorsturen naar Entra ID loopt; toon alleen een korte melding.
+  root.render(<div className="sso-bezig" role="status">Bezig met aanmelden…</div>)
+} else {
+  renderApp()
 }

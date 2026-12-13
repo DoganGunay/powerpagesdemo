@@ -104,8 +104,10 @@ const POGING_WACHTTIJD_MS = 2 * 60 * 1000
 /**
  * Stuurt een anonieme bezoeker automatisch naar de Entra ID-aanmelding.
  * Geeft true terug als er wordt doorgestuurd (de app hoeft dan niet te renderen).
+ * Lukt het starten niet (bijvoorbeeld een netwerkfout bij het ophalen van het token),
+ * dan wordt `bijMislukken` aangeroepen zodat de gewone app met aanmeldknop verschijnt.
  */
-export const probeerAutomatischAanmelden = (): boolean => {
+export const probeerAutomatischAanmelden = (bijMislukken: () => void): boolean => {
   if (!isPowerPages()) return false
   if (getCurrentUser()) {
     sessionStorage.removeItem(SSO_POGING_KEY)
@@ -115,7 +117,10 @@ export const probeerAutomatischAanmelden = (): boolean => {
   const vorigePoging = Number(sessionStorage.getItem(SSO_POGING_KEY) || 0)
   if (Date.now() - vorigePoging < POGING_WACHTTIJD_MS) return false
   sessionStorage.setItem(SSO_POGING_KEY, String(Date.now()))
-  void login(window.location.pathname + window.location.search)
+  login(window.location.pathname + window.location.search).catch((fout) => {
+    console.warn('Automatisch aanmelden mislukt', fout)
+    bijMislukken()
+  })
   return true
 }
 
