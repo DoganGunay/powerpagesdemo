@@ -92,12 +92,45 @@ const fetchAntiForgeryToken = async (): Promise<string> => {
   return html.substring(start + 7, html.indexOf('" />', start))
 }
 
+// ── Automatisch aanmelden (één keer inloggen) ──────────────────────────────
+// Wie al bij Entra ID is aangemeld (bijvoorbeeld via de toegangspoort van een privé-site
+// of via Windows/Edge), wordt zonder klik doorgestuurd en komt stil terug. Twee vlaggen in
+// sessionStorage voorkomen een lus: een recente mislukte poging, of een bewuste afmelding.
+
+const SSO_POGING_KEY = 'sso-poging'
+const AFGEMELD_KEY = 'sso-afgemeld'
+const POGING_WACHTTIJD_MS = 2 * 60 * 1000
+
+/**
+ * Stuurt een anonieme bezoeker automatisch naar de Entra ID-aanmelding.
+ * Geeft true terug als er wordt doorgestuurd (de app hoeft dan niet te renderen).
+ * Lukt het starten niet (bijvoorbeeld een netwerkfout bij het ophalen van het token),
+ * dan wordt `bijMislukken` aangeroepen zodat de gewone app met aanmeldknop verschijnt.
+ */
+export const probeerAutomatischAanmelden = (bijMislukken: () => void): boolean => {
+  if (!isPowerPages()) return false
+  if (getCurrentUser()) {
+    sessionStorage.removeItem(SSO_POGING_KEY)
+    return false
+  }
+  if (sessionStorage.getItem(AFGEMELD_KEY)) return false
+  const vorigePoging = Number(sessionStorage.getItem(SSO_POGING_KEY) || 0)
+  if (Date.now() - vorigePoging < POGING_WACHTTIJD_MS) return false
+  sessionStorage.setItem(SSO_POGING_KEY, String(Date.now()))
+  login(window.location.pathname + window.location.search).catch((fout) => {
+    console.warn('Automatisch aanmelden mislukt', fout)
+    bijMislukken()
+  })
+  return true
+}
+
 /** Start het Entra ID-aanmeldproces (SSO). */
 export const login = async (returnUrl = window.location.pathname): Promise<void> => {
   if (!isPowerPages()) {
     setDemoRol('medewerker')
     return
   }
+  sessionStorage.removeItem(AFGEMELD_KEY)
   const tenant = window.Microsoft?.Dynamic365?.Portal?.tenant
   const token = await fetchAntiForgeryToken()
   const form = document.createElement('form')
@@ -123,5 +156,7 @@ export const logout = (): void => {
     setDemoRol('uitgelogd')
     return
   }
+  // Na afmelden niet meteen weer stil aanmelden; de knop Aanmelden heft dit op.
+  sessionStorage.setItem(AFGEMELD_KEY, '1')
   window.location.href = '/Account/Login/LogOff?returnUrl=%2F'
 }
