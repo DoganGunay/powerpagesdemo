@@ -140,13 +140,37 @@ const dataverseService: AanvraagService = {
   },
   async bijwerken(id, velden) {
     const { status: _status, ...rest } = velden
-    if (Object.keys(rest).some((k) => k !== 'beoordelingsnotitie')) {
-      const huidig = await dataverseService.ophalen(id)
-      if (huidig && !isBewerkbaar(huidig.status)) throw new Error(`De aanvraag staat op "${statusDef(huidig.status).label}" en kan niet meer worden gewijzigd.`)
-    }
-    await powerPagesFetch(`/_api/${ENTITY_SET}(${id})`, { method: 'PATCH', body: JSON.stringify(toRow(rest)) })
+    const huidig = await dataverseService.ophalen(id)
+    if (!huidig) throw new Error('Aanvraag niet gevonden')
+    // Alleen echt gewijzigde velden meesturen: zo gaat er geen ongewijzigde lookup
+    // (zs_Verantwoordelijke) mee met een PATCH die alleen bijvoorbeeld de notitie aanpast.
+    const gewijzigd = gewijzigdeVelden(huidig, rest)
+    if (Object.keys(gewijzigd).length === 0) return
+    if (Object.keys(gewijzigd).some((k) => k !== 'beoordelingsnotitie') && !isBewerkbaar(huidig.status))
+      throw new Error(`De aanvraag staat op "${statusDef(huidig.status).label}" en kan niet meer worden gewijzigd.`)
+    await powerPagesFetch(`/_api/${ENTITY_SET}(${id})`, { method: 'PATCH', body: JSON.stringify(toRow(gewijzigd)) })
   },
 }
+
+const BEWERKBARE_VELDEN = [
+  'naam', 'typeTeam', 'omschrijving', 'afdeling', 'verantwoordelijke', 'thema',
+  'eigenaren', 'kanalen', 'beoordelingsnotitie', 'teamUrl',
+] as const
+
+/** Geeft alleen de velden terug die afwijken van de huidige aanvraag. */
+function gewijzigdeVelden(huidig: Aanvraag, velden: Partial<Aanvraag>): Partial<Aanvraag> {
+  const uit: Partial<Aanvraag> = {}
+  for (const k of BEWERKBARE_VELDEN) {
+    if (velden[k] === undefined) continue
+    const oud = k === 'verantwoordelijke' ? vergelijkbarePersoon(huidig.verantwoordelijke) : huidig[k]
+    const nieuw = k === 'verantwoordelijke' ? vergelijkbarePersoon(velden.verantwoordelijke) : velden[k]
+    if (JSON.stringify(oud ?? null) !== JSON.stringify(nieuw ?? null)) Object.assign(uit, { [k]: velden[k] })
+  }
+  return uit
+}
+
+const vergelijkbarePersoon = (p?: Aanvraag['verantwoordelijke']) =>
+  p ? { id: p.id ?? null, naam: p.naam ?? '', email: p.email ?? '', entraId: p.entraId ?? null } : null
 
 function controleerOvergang(van: StatusKey, naar: StatusKey) {
   if (!magNaarStatus(van, naar))
