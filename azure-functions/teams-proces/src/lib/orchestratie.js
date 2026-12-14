@@ -115,7 +115,7 @@ export const maakAanmaakOrchestratie = (retry) =>
         teamUrl,
         waarschuwingen,
         samenvatting: samenvatting(
-          'Team aangemaakt met de informatiebeheerders als eigenaar. De eigenaren uit de aanvraag worden toegevoegd bij Vrijgegeven.',
+          'Team aangemaakt met de informatiebeheerders als eigenaar. De eigenaren uit de aanvraag worden toegevoegd zodra de status op Vrijgeven staat.',
           waarschuwingen,
         ),
       }
