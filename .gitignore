@@ -48,3 +48,6 @@ Thumbs.db
 .powerpages-site.bak/
 .powerpages-site.oud-*/
 .claude/
+
+# Logic App-uitrol (bevat de functiesleutel)
+.workflow-deploy.json

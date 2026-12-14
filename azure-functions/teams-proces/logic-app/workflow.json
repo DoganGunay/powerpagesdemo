@@ -1,0 +1,292 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "$connections": {
+      "type": "Object",
+      "defaultValue": {}
+    },
+    "functieUrl": {
+      "type": "String",
+      "defaultValue": ""
+    },
+    "functieSleutel": {
+      "type": "SecureString",
+      "defaultValue": ""
+    },
+    "dataverseUrl": {
+      "type": "String",
+      "defaultValue": ""
+    }
+  },
+  "triggers": {
+    "Status_gewijzigd": {
+      "type": "ApiConnectionWebhook",
+      "inputs": {
+        "host": {
+          "connection": {
+            "name": "@parameters('$connections')['commondataservice']['connectionId']"
+          }
+        },
+        "path": "/api/data/v9.1/callbackregistrations",
+        "headers": {
+          "Consistency": "Strong",
+          "catalog": "all",
+          "category": "all",
+          "organization": "@parameters('dataverseUrl')"
+        },
+        "body": {
+          "entityname": "zs_teamsaanvraag",
+          "message": 3,
+          "scope": 4,
+          "version": 1,
+          "filteringattributes": "zs_status",
+          "filterexpression": "zs_status eq 100000002 or zs_status eq 100000004",
+          "url": "@{listCallbackUrl()}"
+        }
+      }
+    }
+  },
+  "actions": {
+    "Per_status": {
+      "type": "Switch",
+      "runAfter": {},
+      "expression": "@triggerBody()?['zs_status']",
+      "cases": {
+        "Goedgekeurd": {
+          "case": 100000002,
+          "actions": {
+            "Team_aanmaken": {
+              "type": "Http",
+              "runAfter": {},
+              "limit": {
+                "timeout": "PT30M"
+              },
+              "inputs": {
+                "method": "POST",
+                "uri": "@{parameters('functieUrl')}/api/teams-aanmaken",
+                "headers": {
+                  "x-functions-key": "@parameters('functieSleutel')",
+                  "Content-Type": "application/json"
+                },
+                "body": "@triggerBody()"
+              }
+            },
+            "Gelukt_aanmaken": {
+              "type": "If",
+              "runAfter": {
+                "Team_aanmaken": [
+                  "Succeeded"
+                ]
+              },
+              "expression": {
+                "and": [
+                  {
+                    "equals": [
+                      "@body('Team_aanmaken')?['output']?['gelukt']",
+                      true
+                    ]
+                  }
+                ]
+              },
+              "actions": {
+                "Resultaat_terugschrijven_aanmaken": {
+                  "type": "ApiConnection",
+                  "runAfter": {},
+                  "inputs": {
+                    "host": {
+                      "connection": {
+                        "name": "@parameters('$connections')['commondataservice']['connectionId']"
+                      }
+                    },
+                    "method": "patch",
+                    "headers": {
+                      "prefer": "return=representation,odata.include-annotations=*",
+                      "accept": "application/json;odata.metadata=full",
+                      "organization": "@parameters('dataverseUrl')"
+                    },
+                    "path": "/api/data/v9.1/@{encodeURIComponent(encodeURIComponent('zs_teamsaanvraags'))}(@{encodeURIComponent(encodeURIComponent(triggerBody()?['zs_teamsaanvraagid']))})",
+                    "body": {
+                      "zs_teamid": "@body('Team_aanmaken')?['output']?['teamId']",
+                      "zs_teamurl": "@body('Team_aanmaken')?['output']?['teamUrl']",
+                      "zs_status": 100000003,
+                      "zs_beoordelingsnotitie": "@{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(triggerBody()?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] ', body('Team_aanmaken')?['output']?['samenvatting'])}"
+                    }
+                  }
+                }
+              },
+              "else": {
+                "actions": {
+                  "Fout_in_notitie_aanmaken": {
+                    "type": "ApiConnection",
+                    "runAfter": {},
+                    "inputs": {
+                      "host": {
+                        "connection": {
+                          "name": "@parameters('$connections')['commondataservice']['connectionId']"
+                        }
+                      },
+                      "method": "patch",
+                      "headers": {
+                        "prefer": "return=representation,odata.include-annotations=*",
+                        "accept": "application/json;odata.metadata=full",
+                        "organization": "@parameters('dataverseUrl')"
+                      },
+                      "path": "/api/data/v9.1/@{encodeURIComponent(encodeURIComponent('zs_teamsaanvraags'))}(@{encodeURIComponent(encodeURIComponent(triggerBody()?['zs_teamsaanvraagid']))})",
+                      "body": {
+                        "zs_beoordelingsnotitie": "@{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(triggerBody()?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] ', coalesce(body('Team_aanmaken')?['output']?['samenvatting'], body('Team_aanmaken')?['output']?['fout'], 'onbekende fout'))}"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "Niet_bereikbaar_aanmaken": {
+              "type": "ApiConnection",
+              "runAfter": {
+                "Team_aanmaken": [
+                  "Failed",
+                  "TimedOut"
+                ]
+              },
+              "inputs": {
+                "host": {
+                  "connection": {
+                    "name": "@parameters('$connections')['commondataservice']['connectionId']"
+                  }
+                },
+                "method": "patch",
+                "headers": {
+                  "prefer": "return=representation,odata.include-annotations=*",
+                  "accept": "application/json;odata.metadata=full",
+                  "organization": "@parameters('dataverseUrl')"
+                },
+                "path": "/api/data/v9.1/@{encodeURIComponent(encodeURIComponent('zs_teamsaanvraags'))}(@{encodeURIComponent(encodeURIComponent(triggerBody()?['zs_teamsaanvraagid']))})",
+                "body": {
+                  "zs_beoordelingsnotitie": "@{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(triggerBody()?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] ', 'Achtergrondproces niet bereikbaar of mislukt (', actions('Team_aanmaken')?['status'], '). Kies Resubmit op de run in de Logic App.')}"
+                }
+              }
+            }
+          }
+        },
+        "Vrijgegeven": {
+          "case": 100000004,
+          "actions": {
+            "Team_vrijgeven": {
+              "type": "Http",
+              "runAfter": {},
+              "limit": {
+                "timeout": "PT30M"
+              },
+              "inputs": {
+                "method": "POST",
+                "uri": "@{parameters('functieUrl')}/api/teams-vrijgeven",
+                "headers": {
+                  "x-functions-key": "@parameters('functieSleutel')",
+                  "Content-Type": "application/json"
+                },
+                "body": "@triggerBody()"
+              }
+            },
+            "Gelukt_vrijgeven": {
+              "type": "If",
+              "runAfter": {
+                "Team_vrijgeven": [
+                  "Succeeded"
+                ]
+              },
+              "expression": {
+                "and": [
+                  {
+                    "equals": [
+                      "@body('Team_vrijgeven')?['output']?['gelukt']",
+                      true
+                    ]
+                  }
+                ]
+              },
+              "actions": {
+                "Resultaat_terugschrijven_vrijgeven": {
+                  "type": "ApiConnection",
+                  "runAfter": {},
+                  "inputs": {
+                    "host": {
+                      "connection": {
+                        "name": "@parameters('$connections')['commondataservice']['connectionId']"
+                      }
+                    },
+                    "method": "patch",
+                    "headers": {
+                      "prefer": "return=representation,odata.include-annotations=*",
+                      "accept": "application/json;odata.metadata=full",
+                      "organization": "@parameters('dataverseUrl')"
+                    },
+                    "path": "/api/data/v9.1/@{encodeURIComponent(encodeURIComponent('zs_teamsaanvraags'))}(@{encodeURIComponent(encodeURIComponent(triggerBody()?['zs_teamsaanvraagid']))})",
+                    "body": {
+                      "zs_beoordelingsnotitie": "@{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(triggerBody()?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] ', body('Team_vrijgeven')?['output']?['samenvatting'])}"
+                    }
+                  }
+                }
+              },
+              "else": {
+                "actions": {
+                  "Fout_in_notitie_vrijgeven": {
+                    "type": "ApiConnection",
+                    "runAfter": {},
+                    "inputs": {
+                      "host": {
+                        "connection": {
+                          "name": "@parameters('$connections')['commondataservice']['connectionId']"
+                        }
+                      },
+                      "method": "patch",
+                      "headers": {
+                        "prefer": "return=representation,odata.include-annotations=*",
+                        "accept": "application/json;odata.metadata=full",
+                        "organization": "@parameters('dataverseUrl')"
+                      },
+                      "path": "/api/data/v9.1/@{encodeURIComponent(encodeURIComponent('zs_teamsaanvraags'))}(@{encodeURIComponent(encodeURIComponent(triggerBody()?['zs_teamsaanvraagid']))})",
+                      "body": {
+                        "zs_beoordelingsnotitie": "@{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(triggerBody()?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] ', coalesce(body('Team_vrijgeven')?['output']?['samenvatting'], body('Team_vrijgeven')?['output']?['fout'], 'onbekende fout'))}"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "Niet_bereikbaar_vrijgeven": {
+              "type": "ApiConnection",
+              "runAfter": {
+                "Team_vrijgeven": [
+                  "Failed",
+                  "TimedOut"
+                ]
+              },
+              "inputs": {
+                "host": {
+                  "connection": {
+                    "name": "@parameters('$connections')['commondataservice']['connectionId']"
+                  }
+                },
+                "method": "patch",
+                "headers": {
+                  "prefer": "return=representation,odata.include-annotations=*",
+                  "accept": "application/json;odata.metadata=full",
+                  "organization": "@parameters('dataverseUrl')"
+                },
+                "path": "/api/data/v9.1/@{encodeURIComponent(encodeURIComponent('zs_teamsaanvraags'))}(@{encodeURIComponent(encodeURIComponent(triggerBody()?['zs_teamsaanvraagid']))})",
+                "body": {
+                  "zs_beoordelingsnotitie": "@{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(triggerBody()?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] ', 'Achtergrondproces niet bereikbaar of mislukt (', actions('Team_vrijgeven')?['status'], '). Kies Resubmit op de run in de Logic App.')}"
+                }
+              }
+            }
+          }
+        }
+      },
+      "default": {
+        "actions": {}
+      }
+    }
+  },
+  "outputs": {}
+}
