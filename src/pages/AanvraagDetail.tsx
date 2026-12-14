@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { PersoonChip, PersoonKiezer, PersoonZoeker, zelfdePersoon } from '../components/PersoonZoeker'
@@ -6,7 +6,7 @@ import { StatusBadge } from '../components/StatusBadge'
 import { AFDELINGEN, BORD_KOLOMMEN, THEMAS, TYPE_TEAM, isBewerkbaar, kiesbareStatussen, label, statusDef } from '../data/options'
 import { aanvraagService } from '../services/aanvraagService'
 import { getCurrentUser, isInformatiebeheerder } from '../services/auth'
-import { formatDatum } from '../hooks'
+import { formatDatum, useVerversTijdensAanmaken } from '../hooks'
 import type { Aanvraag, StatusKey } from '../types'
 
 function Tijdlijn({ status }: { status: StatusKey }) {
@@ -63,6 +63,16 @@ export default function AanvraagDetail() {
     window.addEventListener('aanvragen-gewijzigd', laad)
     return () => window.removeEventListener('aanvragen-gewijzigd', laad)
   }, [id])
+
+  // Tijdens het aanmaken van het team de status bijhouden. Alleen bij een andere status herladen,
+  // zodat een notitie die de informatiebeheerder aan het typen is niet verdwijnt.
+  const status = a?.status
+  const controleerStatus = useCallback(() => {
+    aanvraagService.ophalen(id!).then((r) => {
+      if (r && r.status !== status) window.dispatchEvent(new CustomEvent('aanvragen-gewijzigd'))
+    }).catch(() => {})
+  }, [id, status])
+  useVerversTijdensAanmaken(status === 'goedgekeurd', controleerStatus)
 
   if (loading) return <div className="container"><div className="empty">Laden…</div></div>
   if (!a || !concept)
