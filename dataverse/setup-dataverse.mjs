@@ -6,7 +6,8 @@
 //   1. DATAVERSE_TOKEN, als die is gezet;
 //   2. de Azure CLI (az account get-access-token), als az is geïnstalleerd en aangemeld;
 //   3. anders een apparaatcode: het script toont een code die je invoert op https://microsoft.com/devicelogin.
-// Het script is idempotent: bestaande kolommen worden overgeslagen.
+// Het script is idempotent: bestaande kolommen worden overgeslagen; ontbrekende keuzes in keuzekolommen
+// (zoals de later toegevoegde status Vrijgeven) worden wel aangevuld.
 import { execSync } from 'node:child_process'
 
 const url = (process.env.DATAVERSE_URL || '').replace(/\/$/, '')
@@ -188,6 +189,30 @@ async function maakKolom(kolom) {
   }
 }
 
+/**
+ * Voegt keuzes toe die later aan een keuzekolom zijn toegevoegd (zoals Vrijgeven bij zs_status), zodat een
+ * bestaande omgeving bij opnieuw draaien van dit script ook bijgewerkt wordt. Bestaande keuzes blijven ongemoeid.
+ */
+async function vulKeuzesAan(kolom, logical) {
+  const gewenst = kolom.OptionSet?.Options
+  if (!gewenst) return
+  const meta = await call(
+    'GET',
+    `EntityDefinitions(LogicalName='${TABLE}')/Attributes(LogicalName='${logical}')/Microsoft.Dynamics.CRM.PicklistAttributeMetadata?$select=LogicalName&$expand=OptionSet($select=Options)`,
+  )
+  const aanwezig = new Set((meta?.OptionSet?.Options ?? []).map((o) => o.Value))
+  for (const optie of gewenst.filter((o) => !aanwezig.has(o.Value))) {
+    await call('POST', 'InsertOptionValue', {
+      EntityLogicalName: TABLE,
+      AttributeLogicalName: logical,
+      Value: optie.Value,
+      Label: optie.Label,
+      ...(solution ? { SolutionUniqueName: solution } : {}),
+    })
+    console.log(`    + keuze ${optie.Value} ${optie.Label.LocalizedLabels[0].Label}`)
+  }
+}
+
 async function main() {
   const bestaand = await call('GET', `EntityDefinitions(LogicalName='${TABLE}')?$select=LogicalName,EntitySetName`)
   if (!bestaand) {
@@ -218,6 +243,7 @@ async function main() {
     const exists = await call('GET', `EntityDefinitions(LogicalName='${TABLE}')/Attributes(LogicalName='${logical}')?$select=LogicalName`)
     if (exists) {
       console.log(`  = ${logical}`)
+      await vulKeuzesAan(kolom, logical)
       continue
     }
     await maakKolom(kolom)
