@@ -66,10 +66,12 @@
                 "method": "POST",
                 "uri": "@{parameters('functieUrl')}/api/teams-aanmaken",
                 "headers": {
-                  "x-functions-key": "@parameters('functieSleutel')",
                   "Content-Type": "application/json"
                 },
-                "body": "@triggerBody()"
+                "body": "@triggerBody()",
+                "queries": {
+                  "code": "@parameters('functieSleutel')"
+                }
               }
             },
             "Gelukt_aanmaken": {
@@ -182,10 +184,12 @@
                 "method": "POST",
                 "uri": "@{parameters('functieUrl')}/api/teams-vrijgeven",
                 "headers": {
-                  "x-functions-key": "@parameters('functieSleutel')",
                   "Content-Type": "application/json"
                 },
-                "body": "@triggerBody()"
+                "body": "@triggerBody()",
+                "queries": {
+                  "code": "@parameters('functieSleutel')"
+                }
               }
             },
             "Gelukt_vrijgeven": {
