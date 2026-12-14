@@ -16,6 +16,14 @@ export interface AanvraagService {
 
 // ── Dataverse (Power Pages Web API) ─────────────────────────────────────────
 
+/**
+ * Power Pages bewaart het antwoord op een Web API-query op de server, per URL. Wijzigt de Logic App een
+ * aanvraag, dan geeft precies dezelfde query nog de oude status terug. Een filter dat altijd waar is maar
+ * bij elke aanroep anders luidt, maakt elke URL uniek en levert zo altijd de actuele gegevens op.
+ * (Een eigen query-parameter zoals `_=` weigert de Web API.)
+ */
+const versFilter = () => `modifiedon le ${new Date(Date.now() + 86_400_000).toISOString()}`
+
 export const ENTITY_SET = 'zs_teamsaanvraags'
 
 const KOLOMMEN = [
@@ -107,13 +115,19 @@ const dataverseService: AanvraagService = {
       $orderby: 'createdon desc',
     }
     // Tabelmachtigingen bepalen wat iemand mag zien; dit filter is alleen voor de weergave.
-    if (filter?.alleenEigen && user?.contactId) query.$filter = `_zs_aanvrager_value eq ${user.contactId}`
+    const filters = [versFilter()]
+    if (filter?.alleenEigen && user?.contactId) filters.push(`_zs_aanvrager_value eq ${user.contactId}`)
+    query.$filter = filters.join(' and ')
     const res = await powerPagesFetch<{ value: Row[] }>(odataUrl(ENTITY_SET, query))
     return (res?.value ?? []).map(fromRow)
   },
   async ophalen(id) {
-    const res = await powerPagesFetch<Row>(odataUrl(`${ENTITY_SET}(${id})`, { $select: KOLOMMEN.join(',') }))
-    return res ? fromRow(res) : null
+    // Via de collectie met een filter op id, zodat versFilter() ook hier de cache omzeilt.
+    const res = await powerPagesFetch<{ value: Row[] }>(
+      odataUrl(ENTITY_SET, { $select: KOLOMMEN.join(','), $filter: `zs_teamsaanvraagid eq ${id} and ${versFilter()}` }),
+    )
+    const row = res?.value?.[0]
+    return row ? fromRow(row) : null
   },
   async indienen(aanvraag) {
     const user = getCurrentUser()
