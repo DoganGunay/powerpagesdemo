@@ -66,11 +66,12 @@ export const BORD_KOLOMMEN: StatusKey[] = ['nieuw', 'inBehandeling', 'goedgekeur
 /**
  * Toegestane statusovergangen. Een aanvraag schuift steeds één stap op en gaat nooit terug,
  * behalve van In behandeling terug naar Nieuwe aanvraag. Afwijzen kan alleen vanuit In behandeling.
+ * Goedgekeurd → Aangemaakt staat hier niet in: die stap zet alleen het achtergrondproces.
  */
 export const STATUS_OVERGANGEN: Record<StatusKey, StatusKey[]> = {
   nieuw: ['inBehandeling'],
   inBehandeling: ['nieuw', 'goedgekeurd', 'afgewezen'],
-  goedgekeurd: ['aangemaakt'],
+  goedgekeurd: [],
   aangemaakt: ['vrijgegeven'],
   vrijgegeven: [],
   afgewezen: [],

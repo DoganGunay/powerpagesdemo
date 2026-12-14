@@ -24,6 +24,8 @@ Regels voor de status (`STATUS_OVERGANGEN` in `src/data/options.ts`):
 
 - Een aanvraag schuift steeds één stap op en gaat nooit terug. De enige uitzondering is *In behandeling → Nieuwe aanvraag*.
 - Afwijzen kan alleen vanuit *In behandeling*. *Afgewezen* en *Vrijgegeven* zijn eindstatussen.
+- *Goedgekeurd → Aangemaakt* kan een informatiebeheerder niet zelf zetten: dat doet alleen de Logic App, zodra het
+  team bestaat. Een kaart op *Goedgekeurd* is op het bord dus niet te verslepen.
 - Vanaf *Goedgekeurd* is het formulier alleen-lezen; alleen de toelichting voor de aanvrager kan nog wijzigen.
 
 De portal controleert dit in de app en in de service-laag. Dataverse zelf dwingt het nog niet af; daarvoor is later
