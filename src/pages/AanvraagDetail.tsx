@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { PersoonChip, PersoonKiezer, PersoonZoeker, zelfdePersoon } from '../components/PersoonZoeker'
@@ -6,7 +6,7 @@ import { StatusBadge } from '../components/StatusBadge'
 import { AFDELINGEN, BORD_KOLOMMEN, THEMAS, TYPE_TEAM, isBewerkbaar, kiesbareStatussen, label, statusDef } from '../data/options'
 import { aanvraagService } from '../services/aanvraagService'
 import { getCurrentUser, isInformatiebeheerder } from '../services/auth'
-import { formatDatum } from '../hooks'
+import { formatDatum, useVerversTijdensAanmaken } from '../hooks'
 import type { Aanvraag, StatusKey } from '../types'
 
 function Tijdlijn({ status }: { status: StatusKey }) {
@@ -63,6 +63,24 @@ export default function AanvraagDetail() {
     window.addEventListener('aanvragen-gewijzigd', laad)
     return () => window.removeEventListener('aanvragen-gewijzigd', laad)
   }, [id])
+
+  // Tijdens het aanmaken van het team de status bijhouden. Bij een andere status nemen we de opgeslagen
+  // gegevens over, maar blijft een notitie die de informatiebeheerder aan het typen is staan.
+  const status = a?.status
+  const huidig = useRef({ a, concept })
+  huidig.current = { a, concept }
+  const controleerStatus = useCallback(() => {
+    aanvraagService.ophalen(id!).then((r) => {
+      if (!r || r.status === status) return
+      const { a: oud, concept: c } = huidig.current
+      const notitieGewijzigd = !!c && !!oud && (c.beoordelingsnotitie ?? '') !== (oud.beoordelingsnotitie ?? '')
+      setA(r)
+      setConcept(notitieGewijzigd ? { ...r, beoordelingsnotitie: c!.beoordelingsnotitie } : r)
+      setVerantwoordelijke(r.verantwoordelijke ?? null)
+      if (notitieGewijzigd) setMelding({ type: 'ok', tekst: 'De status is bijgewerkt. Je notitie is nog niet opgeslagen.' })
+    }).catch(() => {})
+  }, [id, status])
+  useVerversTijdensAanmaken(status === 'goedgekeurd', controleerStatus)
 
   if (loading) return <div className="container"><div className="empty">Laden…</div></div>
   if (!a || !concept)
