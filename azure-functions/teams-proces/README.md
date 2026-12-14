@@ -106,9 +106,10 @@ en komt als aandachtspunt in de notitie. Zonder één gevonden informatiebeheerd
      op de *Application (client) ID* uit Entra ID → *Enterprise applications*).
    - Geef een beveiligingsrol met **Lezen** op *Contactpersoon* en *Power Pages-onderdeel* (`powerpagecomponent`),
      organisatiebreed. Een eigen rol "Teams-proces lezen" is netter dan *Systeembeheerder*.
-   - Controleer de naam van de relatie in je omgeving (moet `powerpagecomponent_mspp_webrole_contact` opleveren):
+   - Controleer de relatie (in PPDemo2 op 2026-12-14 gecontroleerd: werkt). Deze query moet de contactpersonen
+     met de webrol teruggeven:
      ```
-     GET <DATAVERSE_URL>/api/data/v9.2/EntityDefinitions(LogicalName='contact')/ManyToManyRelationships?$select=SchemaName&$filter=contains(SchemaName,'webrole')
+     GET <DATAVERSE_URL>/api/data/v9.2/powerpagecomponents(<webrol-id>)/powerpagecomponent_mspp_webrole_contact?$select=fullname,emailaddress1
      ```
      Wijkt die af, zet dan `DATAVERSE_WEBROL_RELATIE`.
 5. **App-instellingen** uit de tabel hierboven zetten.
