@@ -119,6 +119,19 @@ Lokaal draaien kan met `func start` (Core Tools 4.x, Azurite voor opslag) en een
 
 ## Logic App inrichten
 
+**Snelste weg:** `logic-app/workflow.json` bevat de complete definitie (trigger, switch, terugschrijven, foutafhandeling).
+Uitrollen met:
+
+```bash
+./logic-app/deploy.sh <resourcegroep> <function-app-naam> <dataverse-url>
+```
+
+De eerste keer maakt het script de Dataverse-verbinding aan en stopt. Autoriseer die verbinding in de Azure-portal
+(*API connection* → *Edit API connection* → **Authorize** → **Save**) en draai het script opnieuw. De functiesleutel
+gaat als beveiligde parameter mee en staat niet in de repo.
+
+Hieronder staat dezelfde opbouw als stappen in de designer.
+
 Eén Logic App (Consumption of Standard) met een Dataverse-verbinding. De verbinding moet de rij mogen bijwerken;
 gebruik bij voorkeur een service principal (application user in de omgeving) in plaats van een persoonlijk account.
 
