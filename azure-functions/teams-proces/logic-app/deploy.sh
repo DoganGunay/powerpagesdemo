@@ -5,7 +5,8 @@
 #
 # De Dataverse-verbinding 'dataverse-teams-aanvragen' wordt aangemaakt als hij nog niet bestaat. Een nieuwe
 # verbinding moet je daarna één keer autoriseren in de Azure-portal (API connection → Edit API connection →
-# Authorize → Save); de Logic App staat tot dan uit.
+# kies bij Authentication type OAuth → Authorize → Save). Maak de verbinding zonder parameterValueSet aan:
+# met een lege OAuth-set meldt Azure 'Connected' zonder token en doet Save niets.
 set -euo pipefail
 RG="${1:?Resourcegroep}"; FUNC="${2:?Function App}"; DV="${3:?Dataverse-URL}"; LA="${4:-la-teams-aanvragen}"
 DV="${DV%/}"
@@ -17,7 +18,7 @@ CONN="/subscriptions/$SUB/resourceGroups/$RG/providers/Microsoft.Web/connections
 
 if ! az resource show --ids "$CONN" >/dev/null 2>&1; then
   az rest --method PUT --uri "https://management.azure.com$CONN?api-version=2016-06-01" --body \
-    "{\"location\":\"$LOC\",\"properties\":{\"displayName\":\"Dataverse (Teams-aanvragen)\",\"api\":{\"id\":\"$API\"},\"parameterValueSet\":{\"name\":\"Oauth\",\"values\":{}}}}" >/dev/null
+    "{\"location\":\"$LOC\",\"properties\":{\"displayName\":\"Dataverse (Teams-aanvragen)\",\"api\":{\"id\":\"$API\"}}}" >/dev/null
   echo "Verbinding aangemaakt: autoriseer hem in de portal en draai dit script daarna opnieuw."
   echo "https://portal.azure.com/#resource$CONN/edit"
   exit 0
