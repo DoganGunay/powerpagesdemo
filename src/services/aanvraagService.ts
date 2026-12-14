@@ -216,14 +216,17 @@ const slug = (naam: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '')
 
-/** Bootst de Logic App na: na goedkeuring wordt het team na enkele seconden "aangemaakt". */
+/** Bootst de Logic App na: Goedgekeurd wordt na enkele seconden Aangemaakt, Vrijgeven wordt Vrijgegeven. */
 const simuleerAchtergrondproces = (id: string) => {
   window.setTimeout(() => {
     const items = load()
     const item = items.find((a) => a.id === id)
-    if (!item || item.status !== 'goedgekeurd') return
-    item.status = 'aangemaakt'
-    item.teamUrl = `https://teams.microsoft.com/l/team/demo-${slug(item.naam)}`
+    if (!item || (item.status !== 'goedgekeurd' && item.status !== 'vrijgeven')) return
+    if (item.status === 'vrijgeven') item.status = 'vrijgegeven'
+    else {
+      item.status = 'aangemaakt'
+      item.teamUrl = `https://teams.microsoft.com/l/team/demo-${slug(item.naam)}`
+    }
     item.gewijzigdOp = new Date().toISOString()
     save(items)
     window.dispatchEvent(new CustomEvent('aanvragen-gewijzigd'))
@@ -265,7 +268,7 @@ const demoService: AanvraagService = {
     if (!huidig) throw new Error('Aanvraag niet gevonden')
     controleerOvergang(huidig.status, status)
     await demoBewaar(id, { status, ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}) })
-    if (status === 'goedgekeurd') simuleerAchtergrondproces(id)
+    if (status === 'goedgekeurd' || status === 'vrijgeven') simuleerAchtergrondproces(id)
   },
   async bijwerken(id, velden) {
     const { status: _status, ...rest } = velden

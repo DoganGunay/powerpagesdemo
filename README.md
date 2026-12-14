@@ -14,18 +14,20 @@ en wordt met de **PAC CLI** naar Power Pages gebracht.
 | Nieuw team aanvragen (5 stappen) | `/aanvragen/nieuw` | Aangemelde medewerkers |
 | Mijn aanvragen | `/aanvragen` | Aangemelde medewerkers |
 | Aanvraag (detail, beoordelen) | `/aanvragen/:id` | Aanvrager (lezen), informatiebeheerder (bewerken + status) |
-| Beoordelen (kanbanbord) | `/beheer` | Webrol **Informatiebeheerder** |
+| Beoordelen (kanbanbord, knop *Vernieuwen*) | `/beheer` | Webrol **Informatiebeheerder** |
+| Vrijgegeven teams (lijst) | `/vrijgegeven` | Webrol **Informatiebeheerder** |
 
-**Proces:** Nieuwe aanvraag → In behandeling → Goedgekeurd → Aangemaakt → Vrijgegeven (plus Afgewezen).
-De informatiebeheerder zet de status in het formulier of sleept de kaart op het bord. *Goedgekeurd → Aangemaakt*
-wordt gezet door het achtergrondproces (Logic App / Azure Function).
+**Proces:** Nieuwe aanvraag → In behandeling → Goedgekeurd → Aangemaakt → Vrijgeven → Vrijgegeven (plus Afgewezen).
+De informatiebeheerder zet de status in het formulier of sleept de kaart op het bord. *Goedgekeurd → Aangemaakt* en
+*Vrijgeven → Vrijgegeven* zet het achtergrondproces (Logic App / Azure Function). Vrijgegeven aanvragen staan niet
+op het bord maar in de lijst *Vrijgegeven teams*.
 
 Regels voor de status (`STATUS_OVERGANGEN` in `src/data/options.ts`):
 
 - Een aanvraag schuift steeds één stap op en gaat nooit terug. De enige uitzondering is *In behandeling → Nieuwe aanvraag*.
 - Afwijzen kan alleen vanuit *In behandeling*. *Afgewezen* en *Vrijgegeven* zijn eindstatussen.
-- *Goedgekeurd → Aangemaakt* kan een informatiebeheerder niet zelf zetten: dat doet alleen de Logic App, zodra het
-  team bestaat. Een kaart op *Goedgekeurd* is op het bord dus niet te verslepen.
+- *Goedgekeurd → Aangemaakt* en *Vrijgeven → Vrijgegeven* kan een informatiebeheerder niet zelf zetten: dat doet
+  alleen de Logic App, zodra het team bestaat of de eigenaren zijn toegevoegd. Zulke kaarten zijn niet te verslepen.
 - Vanaf *Goedgekeurd* is het formulier alleen-lezen; alleen de toelichting voor de aanvrager kan nog wijzigen.
 
 De portal controleert dit in de app en in de service-laag. Dataverse zelf dwingt het nog niet af; daarvoor is later
@@ -133,8 +135,9 @@ status in Dataverse.
    maakt de kanalen uit `zs_kanalen`. De Logic App schrijft `zs_teamid` en `zs_teamurl` terug en zet de status op
    **Aangemaakt** (`100000003`).
 2. De informatiebeheerder controleert het team in Teams.
-3. **Vrijgegeven** (`100000004`): de Function voegt de eigenaren uit `zs_eigenaren` (JSON `[{naam,email,id,entraId}]`)
-   toe aan het team en aan alle privékanalen.
+3. **Vrijgeven** (`100000006`, gezet door de informatiebeheerder): de Function voegt de eigenaren uit `zs_eigenaren`
+   (JSON `[{naam,email,id,entraId}]`) toe aan het team en aan alle privékanalen. De Logic App zet daarna de status op
+   **Vrijgegeven** (`100000004`).
 
 Mislukt een stap, dan blijft de status staan en komt de reden in *Toelichting informatiebeheer*. Een nieuwe poging
 start je met *Resubmit* op de run in de Logic App.
@@ -149,6 +152,7 @@ start je met *Resubmit* op de run in de Logic App.
 | Aangemaakt | 100000003 |
 | Vrijgegeven | 100000004 |
 | Afgewezen | 100000005 |
+| Vrijgeven | 100000006 |
 
 ## Projectstructuur
 

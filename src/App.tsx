@@ -6,6 +6,7 @@ import NieuweAanvraag from './pages/NieuweAanvraag'
 import MijnAanvragen from './pages/MijnAanvragen'
 import AanvraagDetail from './pages/AanvraagDetail'
 import Beheer from './pages/Beheer'
+import Vrijgegeven from './pages/Vrijgegeven'
 
 export default function App() {
   return (
@@ -16,6 +17,7 @@ export default function App() {
         <Route path="/aanvragen" element={<RequireAuth><MijnAanvragen /></RequireAuth>} />
         <Route path="/aanvragen/:id" element={<RequireAuth><AanvraagDetail /></RequireAuth>} />
         <Route path="/beheer" element={<RequireAuth rol="informatiebeheerder"><Beheer /></RequireAuth>} />
+        <Route path="/vrijgegeven" element={<RequireAuth rol="informatiebeheerder"><Vrijgegeven /></RequireAuth>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>

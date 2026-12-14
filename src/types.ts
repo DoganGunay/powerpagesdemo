@@ -5,6 +5,7 @@ export type StatusKey =
   | 'inBehandeling'
   | 'goedgekeurd'
   | 'aangemaakt'
+  | 'vrijgeven'
   | 'vrijgegeven'
   | 'afgewezen'
 

@@ -41,6 +41,7 @@ function paginaTitel(pad: string): string {
   if (pad === '/aanvragen') return 'Mijn aanvragen'
   if (pad.startsWith('/aanvragen/')) return 'Aanvraag'
   if (pad === '/beheer') return 'Aanvragen beoordelen'
+  if (pad === '/vrijgegeven') return 'Vrijgegeven teams'
   return 'Start'
 }
 

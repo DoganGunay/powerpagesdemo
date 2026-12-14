@@ -158,7 +158,7 @@ const KOLOMMEN = [
   ]),
   memo('zs_Eigenaren', 'Eigenaren (JSON)'),
   memo('zs_Kanalen', 'Aan te maken kanalen (JSON)'),
-  choice('zs_Status', 'Status', ['Nieuwe aanvraag', 'In behandeling', 'Goedgekeurd', 'Aangemaakt', 'Vrijgegeven', 'Afgewezen']),
+  choice('zs_Status', 'Status', ['Nieuwe aanvraag', 'In behandeling', 'Goedgekeurd', 'Aangemaakt', 'Vrijgegeven', 'Afgewezen', 'Vrijgeven']),
   memo('zs_Beoordelingsnotitie', 'Toelichting informatiebeheer', 4000),
   text('zs_TeamId', 'Teams team-id', 100),
   text('zs_TeamUrl', 'Teams-link', 1000, 'None', { FormatName: { Value: 'Url' } }),

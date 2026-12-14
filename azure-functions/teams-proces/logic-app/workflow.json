@@ -41,7 +41,7 @@
           "scope": 4,
           "version": 1,
           "filteringattributes": "zs_status",
-          "filterexpression": "zs_status eq 100000002 or zs_status eq 100000004",
+          "filterexpression": "zs_status eq 100000002 or zs_status eq 100000006",
           "url": "@{listCallbackUrl()}"
         }
       }
@@ -171,8 +171,8 @@
             }
           }
         },
-        "Vrijgegeven": {
-          "case": 100000004,
+        "Vrijgeven": {
+          "case": 100000006,
           "actions": {
             "Team_vrijgeven": {
               "type": "Http",
@@ -227,7 +227,8 @@
                     },
                     "path": "/api/data/v9.1/@{encodeURIComponent(encodeURIComponent('zs_teamsaanvraags'))}(@{encodeURIComponent(encodeURIComponent(triggerBody()?['zs_teamsaanvraagid']))})",
                     "body": {
-                      "zs_beoordelingsnotitie": "@{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(triggerBody()?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] ', body('Team_vrijgeven')?['output']?['samenvatting'])}"
+                      "zs_beoordelingsnotitie": "@{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(triggerBody()?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] ', body('Team_vrijgeven')?['output']?['samenvatting'])}",
+                      "zs_status": 100000004
                     }
                   }
                 }

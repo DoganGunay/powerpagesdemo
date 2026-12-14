@@ -1,7 +1,7 @@
 // node --test test/  (geen Azure of Graph nodig: Graph wordt nagebootst)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { leesAanvraag, kanaalNaam, teamBeschrijving, InvoerFout, leesPersonenLijst, STATUS_VRIJGEGEVEN } from '../src/lib/aanvraag.js'
+import { leesAanvraag, kanaalNaam, teamBeschrijving, InvoerFout, leesPersonenLijst, STATUS_VRIJGEVEN } from '../src/lib/aanvraag.js'
 import { deps } from '../src/lib/graph.js'
 import * as stappen from '../src/lib/stappen.js'
 import { maakAanmaakOrchestratie, maakVrijgeefOrchestratie, ACTIVITEITEN, MAX_CONTROLES } from '../src/lib/orchestratie.js'
@@ -204,16 +204,16 @@ test('aanmaken: mislukte operatie en te lang wachten geven gelukt=false', () => 
   assert.equal(b.namen.filter((x) => x === 'controleerOperatie').length, MAX_CONTROLES)
 })
 
-const vrijRij = () => rij({ zs_status: STATUS_VRIJGEGEVEN, zs_teamid: 'cccccccc-0000-0000-0000-000000000001' })
+const vrijRij = () => rij({ zs_status: STATUS_VRIJGEVEN, zs_teamid: 'cccccccc-0000-0000-0000-000000000001' })
 
-test('vrijgeven vereist status Vrijgegeven en een team-id', () => {
-  assert.throws(() => leesAanvraag(rij({ zs_status: STATUS_VRIJGEGEVEN }), { status: STATUS_VRIJGEGEVEN, teamVerplicht: true }), /zs_teamid/)
+test('vrijgeven vereist status Vrijgeven en een team-id', () => {
+  assert.throws(() => leesAanvraag(rij({ zs_status: STATUS_VRIJGEVEN }), { status: STATUS_VRIJGEVEN, teamVerplicht: true }), /zs_teamid/)
   assert.throws(() => leesAanvraag(vrijRij(), { teamVerplicht: true }), InvoerFout) // status Goedgekeurd verwacht
-  assert.equal(leesAanvraag(vrijRij(), { status: STATUS_VRIJGEGEVEN, teamVerplicht: true }).teamId, 'cccccccc-0000-0000-0000-000000000001')
+  assert.equal(leesAanvraag(vrijRij(), { status: STATUS_VRIJGEVEN, teamVerplicht: true }).teamId, 'cccccccc-0000-0000-0000-000000000001')
 })
 
 test('vrijgeven: eigenaren naar team en alle privékanalen', () => {
-  const { uitvoer, aanroepen } = draai(maakVrijgeefOrchestratie, leesAanvraag(vrijRij(), { status: STATUS_VRIJGEGEVEN, teamVerplicht: true }), {
+  const { uitvoer, aanroepen } = draai(maakVrijgeefOrchestratie, leesAanvraag(vrijRij(), { status: STATUS_VRIJGEVEN, teamVerplicht: true }), {
     bepaalEigenaren: () => eigenaren,
     voegEigenaarToe: ({ eigenaar }) => { if (eigenaar.entraId === E2) throw new Error('Graph 400'); return true },
     haalKanalenOp: () => [{ id: 'K0', naam: 'General', prive: false }, { id: 'K1', naam: 'Directie', prive: true }],
@@ -227,7 +227,7 @@ test('vrijgeven: eigenaren naar team en alle privékanalen', () => {
 })
 
 test('vrijgeven: niemand toegevoegd is mislukt', () => {
-  const { uitvoer } = draai(maakVrijgeefOrchestratie, leesAanvraag(vrijRij(), { status: STATUS_VRIJGEGEVEN, teamVerplicht: true }), {
+  const { uitvoer } = draai(maakVrijgeefOrchestratie, leesAanvraag(vrijRij(), { status: STATUS_VRIJGEVEN, teamVerplicht: true }), {
     bepaalEigenaren: () => ({ eigenaren: [], nietGevonden: ['Anna (account uitgeschakeld)'] }),
   })
   assert.equal(uitvoer.gelukt, false)

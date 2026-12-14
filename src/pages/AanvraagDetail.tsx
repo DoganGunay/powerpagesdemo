@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { PersoonChip, PersoonKiezer, PersoonZoeker, zelfdePersoon } from '../components/PersoonZoeker'
 import { StatusBadge } from '../components/StatusBadge'
-import { AFDELINGEN, BORD_KOLOMMEN, THEMAS, TYPE_TEAM, isBewerkbaar, kiesbareStatussen, label, statusDef } from '../data/options'
+import { ACHTERGROND_BEZIG, AFDELINGEN, PROCES_STAPPEN, THEMAS, TYPE_TEAM, isBewerkbaar, kiesbareStatussen, label, statusDef } from '../data/options'
 import { aanvraagService } from '../services/aanvraagService'
 import { getCurrentUser, isInformatiebeheerder } from '../services/auth'
 import { formatDatum, useVerversTijdensAanmaken } from '../hooks'
@@ -11,10 +11,10 @@ import type { Aanvraag, StatusKey } from '../types'
 
 function Tijdlijn({ status }: { status: StatusKey }) {
   const afgewezen = status === 'afgewezen'
-  const huidig = BORD_KOLOMMEN.indexOf(status)
+  const huidig = PROCES_STAPPEN.indexOf(status)
   return (
     <ol className="timeline">
-      {BORD_KOLOMMEN.map((key, i) => {
+      {PROCES_STAPPEN.map((key, i) => {
         const cls = afgewezen ? (i === 0 ? 'done' : 'todo') : i < huidig || (i === huidig && key === 'vrijgegeven') ? 'done' : i === huidig ? 'current' : 'todo'
         return (
           <li key={key} className={cls}>
@@ -80,7 +80,7 @@ export default function AanvraagDetail() {
       if (notitieGewijzigd) setMelding({ type: 'ok', tekst: 'De status is bijgewerkt. Je notitie is nog niet opgeslagen.' })
     }).catch(() => {})
   }, [id, status])
-  useVerversTijdensAanmaken(status === 'goedgekeurd', controleerStatus)
+  useVerversTijdensAanmaken(!!status && ACHTERGROND_BEZIG.includes(status), controleerStatus)
 
   if (loading) return <div className="container"><div className="empty">Laden…</div></div>
   if (!a || !concept)
@@ -112,7 +112,10 @@ export default function AanvraagDetail() {
       setVerantwoordelijke(nieuw?.verantwoordelijke ?? null)
       setMelding({
         type: 'ok',
-        tekst: status === 'goedgekeurd' && status !== a.status ? 'Goedgekeurd. Het achtergrondproces maakt het team nu aan.' : 'Wijzigingen opgeslagen.',
+        tekst:
+          status !== a.status && status === 'goedgekeurd' ? 'Goedgekeurd. Het achtergrondproces maakt het team nu aan.'
+          : status !== a.status && status === 'vrijgeven' ? 'Het achtergrondproces voegt de eigenaren nu toe en zet daarna de status op Vrijgegeven.'
+          : 'Wijzigingen opgeslagen.',
       })
     } catch (e) {
       setMelding({ type: 'error', tekst: (e as Error).message })
@@ -264,7 +267,8 @@ export default function AanvraagDetail() {
             <div className="card-body">
               <Tijdlijn status={a.status} />
               {a.status === 'goedgekeurd' && <span className="processing"><span className="spinner" /> Team wordt aangemaakt…</span>}
-              {a.teamUrl && (a.status === 'vrijgegeven' || (beheerder && a.status === 'aangemaakt')) && (
+              {a.status === 'vrijgeven' && <span className="processing"><span className="spinner" /> Eigenaren worden toegevoegd…</span>}
+              {a.teamUrl && (a.status === 'vrijgegeven' || (beheerder && (a.status === 'aangemaakt' || a.status === 'vrijgeven'))) && (
                 <a className="btn btn-teams" href={a.teamUrl} target="_blank" rel="noreferrer" style={{ marginTop: 8, width: '100%' }}>
                   <Icon name="teams" /> Openen in Teams
                 </a>

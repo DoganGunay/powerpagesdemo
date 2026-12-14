@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { StatusBadge } from '../components/StatusBadge'
-import { BORD_KOLOMMEN, statusDef, TYPE_TEAM, label } from '../data/options'
+import { PROCES_STAPPEN, statusDef, TYPE_TEAM, label } from '../data/options'
 import { displayName, getCurrentUser, isInformatiebeheerder, login } from '../services/auth'
 import { formatRelatief, useAanvragen } from '../hooks'
 
@@ -91,7 +91,7 @@ export default function Home() {
         </div>
       </div>
       <div className="steps-strip">
-        {BORD_KOLOMMEN.map((key, i) => {
+        {PROCES_STAPPEN.map((key, i) => {
           const s = statusDef(key)
           return (
             <div className="step-tile" key={key}>
