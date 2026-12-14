@@ -150,7 +150,8 @@ gebruik bij voorkeur een service principal (application user in de omgeving) in 
 
 3. **Case `100000002` (Goedgekeurd)**
    - *HTTP* (ingebouwd), naam `Team_aanmaken`: POST naar `https://<function-app>.azurewebsites.net/api/teams-aanmaken`,
-     header `x-functions-key` = functiesleutel, body `@triggerBody()`. Laat *Asynchronous pattern* aan staan
+     query-parameter `code` = functiesleutel (geen `x-functions-key`-header: die stuurt de Logic App ook mee bij het
+     pollen van de statuslink van Durable Functions, en dan weigert de Function met 403), body `@triggerBody()`. Laat *Asynchronous pattern* aan staan
      (standaard). In code view:
      ```json
      "Team_aanmaken": {
@@ -158,7 +159,7 @@ gebruik bij voorkeur een service principal (application user in de omgeving) in 
        "inputs": {
          "method": "POST",
          "uri": "https://<function-app>.azurewebsites.net/api/teams-aanmaken",
-         "headers": { "x-functions-key": "@parameters('functiesleutel')" },
+         "queries": { "code": "@parameters('functiesleutel')" },
          "body": "@triggerBody()"
        },
        "runAfter": {}
