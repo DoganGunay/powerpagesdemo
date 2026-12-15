@@ -2,8 +2,8 @@
 //
 //   POST /api/teams-aanmaken   status Goedgekeurd: team aanmaken met de informatiebeheerders als eigenaar,
 //                              plus de gevraagde kanalen. Daarna zet de Logic App de status op Aangemaakt.
-//   POST /api/teams-vrijgeven  status Vrijgegeven: de eigenaren uit de aanvraag toevoegen aan het team
-//                              en aan alle privékanalen.
+//   POST /api/teams-vrijgeven  status Vrijgeven: de eigenaren uit de aanvraag toevoegen aan het team
+//                              en aan alle privékanalen. Daarna zet de Logic App de status op Vrijgegeven.
 //
 // De Logic App stuurt de Dataverse-rij als body. De Function antwoordt meteen met 202 en een
 // Location-header (Durable Functions). De HTTP-actie in de Logic App volgt die Location automatisch
@@ -14,7 +14,7 @@
 // identity en applicatierechten (zie README).
 import { app } from '@azure/functions'
 import * as df from 'durable-functions'
-import { leesAanvraag, InvoerFout, STATUS_GOEDGEKEURD, STATUS_VRIJGEGEVEN } from '../lib/aanvraag.js'
+import { leesAanvraag, InvoerFout, STATUS_GOEDGEKEURD, STATUS_VRIJGEVEN } from '../lib/aanvraag.js'
 import { maakAanmaakOrchestratie, maakVrijgeefOrchestratie, ACTIVITEITEN } from '../lib/orchestratie.js'
 import * as stappen from '../lib/stappen.js'
 
@@ -76,5 +76,5 @@ proces({
   naam: 'teams-vrijgeven',
   orchestrator: 'teamsVrijgevenOrchestrator',
   maakOrchestratie: maakVrijgeefOrchestratie,
-  opties: { status: STATUS_VRIJGEGEVEN, teamVerplicht: true },
+  opties: { status: STATUS_VRIJGEVEN, teamVerplicht: true },
 })

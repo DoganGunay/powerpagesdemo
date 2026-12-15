@@ -26,6 +26,8 @@
   --s-goedgekeurd-bg: #ecedfb;
   --s-aangemaakt: #0e6b74;
   --s-aangemaakt-bg: #e3f2f2;
+  --s-vrijgeven: #4f7a1d;
+  --s-vrijgeven-bg: #eef4e2;
   --s-vrijgegeven: #1d7a46;
   --s-vrijgegeven-bg: #e5f4ea;
   --s-afgewezen: #b4232f;
@@ -184,12 +186,13 @@ main { padding-block: 32px 64px; }
 .mini-card .t { font-weight: 600; font-size: 0.9rem; }
 .mini-card .s { font-size: 0.78rem; color: var(--muted); }
 
-.steps-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 28px; }
+.steps-strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-top: 28px; }
 .step-tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; position: relative; }
 .step-tile .n { font-family: var(--font-display); font-size: 0.8rem; font-weight: 600; color: var(--muted); }
 .step-tile h3 { margin: 6px 0 4px; font-size: 0.98rem; }
 .step-tile p { margin: 0; font-size: 0.84rem; color: var(--muted); }
 .step-tile .bar { position: absolute; inset: 0 0 auto 0; height: 4px; border-radius: var(--radius) var(--radius) 0 0; }
+@media (max-width: 1100px) { .steps-strip { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 880px) { .steps-strip { grid-template-columns: 1fr 1fr; } }
 
 .section-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin: 40px 0 16px; }

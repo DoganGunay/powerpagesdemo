@@ -12,9 +12,9 @@ status → Goedgekeurd  ──►  zs_status = 100000002  ──►  POST /api/t
                            zs_teamid, zs_teamurl,  ◄──  rij bijwerken             ◄──  { gelukt, teamId, teamUrl }
                            zs_status = Aangemaakt
 informatiebeheerder controleert het team in Teams
-status → Vrijgegeven  ──►  zs_status = 100000004  ──►  POST /api/teams-vrijgeven ──►  eigenaren uit de aanvraag
+status → Vrijgeven    ──►  zs_status = 100000006  ──►  POST /api/teams-vrijgeven ──►  eigenaren uit de aanvraag
                                                                                        → team + alle privékanalen
-                           notitie bijwerken       ◄──                            ◄──  { gelukt, toegevoegd[] }
+                           zs_status = Vrijgegeven ◄──  rij bijwerken             ◄──  { gelukt, toegevoegd[] }
 ```
 
 ## Wat de Function doet
@@ -33,7 +33,7 @@ status → Vrijgegeven  ──►  zs_status = 100000004  ──►  POST /api/t
    informatiebeheerders als eigenaar. Ongeldige tekens in kanaalnamen worden vervangen door `-`.
 5. Geeft `teamId` en `teamUrl` terug.
 
-**`POST /api/teams-vrijgeven`** (status *Vrijgegeven*, `zs_teamid` gevuld)
+**`POST /api/teams-vrijgeven`** (status *Vrijgeven* `100000006`, `zs_teamid` gevuld)
 
 1. Zoekt de eigenaren uit `zs_eigenaren` op in Entra ID (op object-ID, anders op UPN).
 2. Voegt ze toe als eigenaar van het team en van alle privékanalen. Is iemand al gewoon lid, dan wordt de rol
@@ -141,10 +141,10 @@ gebruik bij voorkeur een service principal (application user in de omgeving) in 
    - Table name: **Teams-aanvragen** (`zs_teamsaanvraag`)
    - Scope: **Organization**
    - Select columns: `zs_status`
-   - Filter rows: `zs_status eq 100000002 or zs_status eq 100000004`
+   - Filter rows: `zs_status eq 100000002 or zs_status eq 100000006`
 
-   Doordat de trigger alleen op `zs_status` reageert en alleen op Goedgekeurd en Vrijgegeven, start het bijwerken
-   naar *Aangemaakt* of van de notitie de Logic App niet opnieuw.
+   Doordat de trigger alleen op `zs_status` reageert en alleen op Goedgekeurd en Vrijgeven, start het bijwerken
+   naar *Aangemaakt* of *Vrijgegeven* of van de notitie de Logic App niet opnieuw.
 
 2. **Switch** op `@triggerBody()?['zs_status']`.
 
@@ -173,9 +173,10 @@ gebruik bij voorkeur een service principal (application user in de omgeving) in 
        - Toelichting informatiebeheer: zie *notitie* hieronder
      - **Nee** → *Update a row*: alleen de notitie bijwerken; de status blijft *Goedgekeurd*.
 
-4. **Case `100000004` (Vrijgegeven)**
+4. **Case `100000006` (Vrijgeven)**
    - *HTTP* `Team_vrijgeven` op dezelfde manier naar `/api/teams-vrijgeven`.
-   - *Update a row*: notitie bijwerken met `@body('Team_vrijgeven')?['output']?['samenvatting']`.
+   - Gelukt → *Update a row*: status **Vrijgegeven** (`100000004`) en de notitie bijwerken met
+     `@body('Team_vrijgeven')?['output']?['samenvatting']`. Mislukt → alleen de notitie; de status blijft *Vrijgeven*.
 
 **Notitie** (voegt de uitkomst toe aan wat de informatiebeheerder al had geschreven):
 
@@ -184,7 +185,7 @@ gebruik bij voorkeur een service principal (application user in de omgeving) in 
 ```
 
 **Opnieuw proberen.** Statussen gaan in het portaal alleen vooruit, dus na een mislukking blijft de aanvraag op
-*Goedgekeurd* (of *Vrijgegeven*) staan met de reden in de notitie. Los de oorzaak op en kies in de Logic App bij de
+*Goedgekeurd* (of *Vrijgeven*) staan met de reden in de notitie. Los de oorzaak op en kies in de Logic App bij de
 mislukte run **Resubmit**. De Function pakt het veilig opnieuw op.
 
 Zet ook een *Configure run after* op *has failed / has timed out* achter de HTTP-actie, met een *Update a row* die

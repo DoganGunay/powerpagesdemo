@@ -4,6 +4,8 @@
 
 export const STATUS_GOEDGEKEURD = 100000002
 export const STATUS_VRIJGEGEVEN = 100000004
+/** Door de informatiebeheerder gezet; het achtergrondproces voegt de eigenaren toe en zet daarna Vrijgegeven. */
+export const STATUS_VRIJGEVEN = 100000006
 
 /** Namen van het standaardkanaal dat Teams zelf aanmaakt. Die slaan we over. */
 const STANDAARDKANAAL = new Set(['algemeen', 'general'])

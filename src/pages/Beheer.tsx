@@ -30,6 +30,12 @@ export default function Beheer() {
     [items, zoek, type, afdeling],
   )
 
+  const [vernieuwen, setVernieuwen] = useState(false)
+  const vernieuw = async () => {
+    setVernieuwen(true)
+    try { await refresh() } finally { setVernieuwen(false) }
+  }
+
   const melding = (tekst: string) => {
     setToast(tekst)
     window.setTimeout(() => setToast(null), 3000)
@@ -52,7 +58,9 @@ export default function Beheer() {
       melding(
         status === 'goedgekeurd'
           ? `${a.naam} goedgekeurd. Het team wordt nu aangemaakt.`
-          : `${a.naam} staat nu op "${statusDef(status).label}".`,
+          : status === 'vrijgeven'
+            ? `${a.naam} wordt vrijgegeven. De eigenaren worden nu toegevoegd.`
+            : `${a.naam} staat nu op "${statusDef(status).label}".`,
       )
       refresh()
     } catch (e) {
@@ -85,6 +93,7 @@ export default function Beheer() {
             {openstaand > 0 && <> Er {openstaand === 1 ? 'wacht 1 nieuwe aanvraag' : `wachten ${openstaand} nieuwe aanvragen`}.</>}
           </p>
         </div>
+        <Link to="/vrijgegeven" className="btn" style={{ whiteSpace: 'nowrap' }}><Icon name="list" /> Vrijgegeven teams ({items.filter((a) => a.status === 'vrijgegeven').length})</Link>
       </div>
 
       <div className="board-toolbar">
@@ -102,6 +111,9 @@ export default function Beheer() {
         </select>
         <span className="spacer" />
         <span className="muted small">{gefilterd.length} aanvragen</span>
+        <button type="button" className="btn" onClick={() => vernieuw()} disabled={vernieuwen}>
+          <Icon name="refresh" /> {vernieuwen ? 'Vernieuwen…' : 'Vernieuwen'}
+        </button>
       </div>
 
       {error && <div className="alert alert-error" style={{ marginBottom: 16 }}>{error}</div>}
@@ -200,6 +212,9 @@ function KanbanKaart({
       </div>
       {a.status === 'goedgekeurd' && (
         <span className="processing"><span className="spinner" /> Team wordt aangemaakt…</span>
+      )}
+      {a.status === 'vrijgeven' && (
+        <span className="processing"><span className="spinner" /> Eigenaren worden toegevoegd…</span>
       )}
       {a.status === 'aangemaakt' && a.teamUrl && (
         <a className="small" href={a.teamUrl} target="_blank" rel="noreferrer">Team controleren <Icon name="external" size={12} /></a>

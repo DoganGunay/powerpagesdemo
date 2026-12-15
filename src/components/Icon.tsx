@@ -18,6 +18,7 @@ const paths: Record<string, string> = {
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM20 20l-4-4',
   external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 11v5M12 8h.01',
+  refresh: 'M20 11a8 8 0 0 0-14.9-4M4 4v4h4M4 13a8 8 0 0 0 14.9 4M20 20v-4h-4',
   bolt: 'M13 3L5 14h6l-1 7 8-11h-6l1-7Z',
   hash: 'M5 9h14M5 15h14M10 4L8 20M16 4l-2 16',
   logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',

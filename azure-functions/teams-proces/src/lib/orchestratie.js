@@ -3,7 +3,7 @@
 //
 // Aanmaken (status Goedgekeurd): het team krijgt alleen de informatiebeheerders als eigenaar, zodat
 //   zij het kunnen controleren voordat de aanvragers erbij kunnen.
-// Vrijgeven (status Vrijgegeven): de eigenaren uit de aanvraag worden eigenaar van het team en van
+// Vrijgeven (status Vrijgeven, daarna zet de Logic App Vrijgegeven): de eigenaren uit de aanvraag worden eigenaar van het team en van
 //   alle privékanalen.
 
 export const ACTIVITEITEN = {
@@ -115,7 +115,7 @@ export const maakAanmaakOrchestratie = (retry) =>
         teamUrl,
         waarschuwingen,
         samenvatting: samenvatting(
-          'Team aangemaakt met de informatiebeheerders als eigenaar. De eigenaren uit de aanvraag worden toegevoegd bij Vrijgegeven.',
+          'Team aangemaakt met de informatiebeheerders als eigenaar. De eigenaren uit de aanvraag worden toegevoegd zodra de status op Vrijgeven staat.',
           waarschuwingen,
         ),
       }

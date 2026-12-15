@@ -6,7 +6,8 @@
 //   1. DATAVERSE_TOKEN, als die is gezet;
 //   2. de Azure CLI (az account get-access-token), als az is geïnstalleerd en aangemeld;
 //   3. anders een apparaatcode: het script toont een code die je invoert op https://microsoft.com/devicelogin.
-// Het script is idempotent: bestaande kolommen worden overgeslagen.
+// Het script is idempotent: bestaande kolommen worden overgeslagen; ontbrekende keuzes in keuzekolommen
+// (zoals de later toegevoegde status Vrijgeven) worden wel aangevuld.
 import { execSync } from 'node:child_process'
 
 const url = (process.env.DATAVERSE_URL || '').replace(/\/$/, '')
@@ -158,7 +159,7 @@ const KOLOMMEN = [
   ]),
   memo('zs_Eigenaren', 'Eigenaren (JSON)'),
   memo('zs_Kanalen', 'Aan te maken kanalen (JSON)'),
-  choice('zs_Status', 'Status', ['Nieuwe aanvraag', 'In behandeling', 'Goedgekeurd', 'Aangemaakt', 'Vrijgegeven', 'Afgewezen']),
+  choice('zs_Status', 'Status', ['Nieuwe aanvraag', 'In behandeling', 'Goedgekeurd', 'Aangemaakt', 'Vrijgegeven', 'Afgewezen', 'Vrijgeven']),
   memo('zs_Beoordelingsnotitie', 'Toelichting informatiebeheer', 4000),
   text('zs_TeamId', 'Teams team-id', 100),
   text('zs_TeamUrl', 'Teams-link', 1000, 'None', { FormatName: { Value: 'Url' } }),
@@ -185,6 +186,30 @@ async function maakKolom(kolom) {
       console.warn(`  … ${kolom.SchemaName}: poging ${poging} mislukt, opnieuw over ${poging * 10} s`)
       await new Promise((r) => setTimeout(r, poging * 10_000))
     }
+  }
+}
+
+/**
+ * Voegt keuzes toe die later aan een keuzekolom zijn toegevoegd (zoals Vrijgeven bij zs_status), zodat een
+ * bestaande omgeving bij opnieuw draaien van dit script ook bijgewerkt wordt. Bestaande keuzes blijven ongemoeid.
+ */
+async function vulKeuzesAan(kolom, logical) {
+  const gewenst = kolom.OptionSet?.Options
+  if (!gewenst) return
+  const meta = await call(
+    'GET',
+    `EntityDefinitions(LogicalName='${TABLE}')/Attributes(LogicalName='${logical}')/Microsoft.Dynamics.CRM.PicklistAttributeMetadata?$select=LogicalName&$expand=OptionSet($select=Options)`,
+  )
+  const aanwezig = new Set((meta?.OptionSet?.Options ?? []).map((o) => o.Value))
+  for (const optie of gewenst.filter((o) => !aanwezig.has(o.Value))) {
+    await call('POST', 'InsertOptionValue', {
+      EntityLogicalName: TABLE,
+      AttributeLogicalName: logical,
+      Value: optie.Value,
+      Label: optie.Label,
+      ...(solution ? { SolutionUniqueName: solution } : {}),
+    })
+    console.log(`    + keuze ${optie.Value} ${optie.Label.LocalizedLabels[0].Label}`)
   }
 }
 
@@ -218,6 +243,7 @@ async function main() {
     const exists = await call('GET', `EntityDefinitions(LogicalName='${TABLE}')/Attributes(LogicalName='${logical}')?$select=LogicalName`)
     if (exists) {
       console.log(`  = ${logical}`)
+      await vulKeuzesAan(kolom, logical)
       continue
     }
     await maakKolom(kolom)

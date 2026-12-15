@@ -56,23 +56,32 @@ export const STATUSSEN: StatusDef[] = [
   { key: 'inBehandeling', value: 100000001, label: 'In behandeling', uitleg: 'Een informatiebeheerder controleert de ingevulde velden.' },
   { key: 'goedgekeurd', value: 100000002, label: 'Goedgekeurd', uitleg: 'Goedgekeurd. Het team wordt aangemaakt met de informatiebeheerders als eigenaar.' },
   { key: 'aangemaakt', value: 100000003, label: 'Aangemaakt', uitleg: 'Het team is aangemaakt. Een informatiebeheerder controleert het resultaat.', automatisch: true },
-  { key: 'vrijgegeven', value: 100000004, label: 'Vrijgegeven', uitleg: 'De echte eigenaren worden toegevoegd en het team is klaar voor gebruik.' },
+  { key: 'vrijgeven', value: 100000006, label: 'Vrijgeven', uitleg: 'Het team is gecontroleerd. De eigenaren uit de aanvraag worden nu toegevoegd.' },
+  { key: 'vrijgegeven', value: 100000004, label: 'Vrijgegeven', uitleg: 'De eigenaren hebben toegang en het team is klaar voor gebruik.', automatisch: true },
   { key: 'afgewezen', value: 100000005, label: 'Afgewezen', uitleg: 'De aanvraag is niet goedgekeurd. Zie de toelichting.' },
 ]
 
-/** Kolommen op het kanbanbord, in volgorde van het proces. */
-export const BORD_KOLOMMEN: StatusKey[] = ['nieuw', 'inBehandeling', 'goedgekeurd', 'aangemaakt', 'vrijgegeven']
+/** Alle stappen van het proces, in volgorde (zonder Afgewezen). */
+export const PROCES_STAPPEN: StatusKey[] = ['nieuw', 'inBehandeling', 'goedgekeurd', 'aangemaakt', 'vrijgeven', 'vrijgegeven']
+
+/** Kolommen op het kanbanbord. Vrijgegeven aanvragen zijn klaar en staan in een eigen lijst. */
+export const BORD_KOLOMMEN: StatusKey[] = PROCES_STAPPEN.filter((s) => s !== 'vrijgegeven')
+
+/** Statussen waarin het achtergrondproces bezig is; dan ververst de app vanzelf. */
+export const ACHTERGROND_BEZIG: StatusKey[] = ['goedgekeurd', 'vrijgeven']
 
 /**
  * Toegestane statusovergangen. Een aanvraag schuift steeds één stap op en gaat nooit terug,
  * behalve van In behandeling terug naar Nieuwe aanvraag. Afwijzen kan alleen vanuit In behandeling.
- * Goedgekeurd → Aangemaakt staat hier niet in: die stap zet alleen het achtergrondproces.
+ * Goedgekeurd → Aangemaakt en Vrijgeven → Vrijgegeven staan hier niet in: die stappen zet alleen het
+ * achtergrondproces, zodra het team is aangemaakt of de eigenaren zijn toegevoegd.
  */
 export const STATUS_OVERGANGEN: Record<StatusKey, StatusKey[]> = {
   nieuw: ['inBehandeling'],
   inBehandeling: ['nieuw', 'goedgekeurd', 'afgewezen'],
   goedgekeurd: [],
-  aangemaakt: ['vrijgegeven'],
+  aangemaakt: ['vrijgeven'],
+  vrijgeven: [],
   vrijgegeven: [],
   afgewezen: [],
 }

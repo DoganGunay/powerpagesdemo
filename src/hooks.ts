@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Aanvraag } from './types'
 import { aanvraagService } from './services/aanvraagService'
+import { ACHTERGROND_BEZIG } from './data/options'
 
 /** Laadt aanvragen en ververst bij wijzigingen (o.a. door het gesimuleerde achtergrondproces). */
 export function useAanvragen(alleenEigen = false) {
@@ -26,10 +27,10 @@ export function useAanvragen(alleenEigen = false) {
     return () => window.removeEventListener('aanvragen-gewijzigd', onChange)
   }, [refresh])
 
-  // Zolang er een aanvraag op Goedgekeurd staat, maakt het achtergrondproces een team aan. Ververs dan
-  // regelmatig, zodat de kaart vanzelf naar Aangemaakt gaat.
-  const aanHetAanmaken = items.some((a) => a.status === 'goedgekeurd')
-  useVerversTijdensAanmaken(aanHetAanmaken, refresh)
+  // Zolang het achtergrondproces met een aanvraag bezig is (Goedgekeurd of Vrijgeven), regelmatig
+  // verversen, zodat de kaart vanzelf naar Aangemaakt of Vrijgegeven gaat.
+  const bezig = items.some((a) => ACHTERGROND_BEZIG.includes(a.status))
+  useVerversTijdensAanmaken(bezig, refresh)
 
   return { items, setItems, loading, error, refresh }
 }
