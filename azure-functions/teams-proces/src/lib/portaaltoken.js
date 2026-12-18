@@ -25,10 +25,26 @@ export class GeenToegang extends Error {
 }
 
 let sleutel
+/** PEM uit app-instelling POWERPAGES_PUBLIC_KEY (nodig bij een privé-site: daar stuurt /_services/auth/publickey
+ *  anonieme aanroepen door naar de aanmelding). Ook zonder kopregels of met \n in plaats van regeleinden. */
+export const pemUitInstelling = (waarde) => {
+  const v = String(waarde ?? '').trim().replace(/\\n/g, '\n')
+  if (!v) return undefined
+  if (v.includes('BEGIN')) return v
+  const kern = v.replace(/\s+/g, '')
+  return `-----BEGIN PUBLIC KEY-----\n${kern.match(/.{1,64}/g).join('\n')}\n-----END PUBLIC KEY-----`
+}
+
 const publiekeSleutel = async (siteUrl) => {
   if (sleutel) return sleutel
-  const res = await deps.fetch(`${siteUrl}/_services/auth/publickey`, { method: 'GET' })
-  if (!res.ok) throw new Error(`Publieke sleutel van de site ophalen mislukt (${res.status})`)
+  const pem = pemUitInstelling(process.env.POWERPAGES_PUBLIC_KEY)
+  if (pem) {
+    sleutel = await importSPKI(pem, 'RS256')
+    return sleutel
+  }
+  const res = await deps.fetch(`${siteUrl}/_services/auth/publickey`, { method: 'GET', redirect: 'manual' })
+  if (!res.ok)
+    throw new Error(`Publieke sleutel van de site ophalen mislukt (${res.status}). Bij een privé-site: zet app-instelling POWERPAGES_PUBLIC_KEY.`)
   sleutel = await importSPKI((await res.text()).trim(), 'RS256')
   return sleutel
 }
@@ -69,7 +85,8 @@ export const controleerInformatiebeheerder = async (authHeader) => {
     ;({ payload } = await jwtVerify(token, await publiekeSleutel(siteUrl), { audience: clientId, clockTolerance: 60 }))
   } catch (e) {
     sleutel = undefined // de sleutel kan zijn vervangen; volgende keer opnieuw ophalen
-    throw new GeenToegang(401, `Ongeldig token: ${e.code ?? e.message}`)
+    if (!e.code) throw e // geen tokenfout maar bijv. geen sleutel: als serverfout melden, niet als 401
+    throw new GeenToegang(401, `Ongeldig token: ${e.code}`)
   }
 
   const contactId = String(payload.sub ?? '').toLowerCase()

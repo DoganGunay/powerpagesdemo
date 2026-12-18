@@ -76,6 +76,23 @@ test('zonder webrol 403, zonder of met vreemd token 401', async () => {
   await assert.rejects(controleerInformatiebeheerder(`Bearer ${vals}`), (e) => e.status === 401)
 })
 
+test('publieke sleutel uit app-instelling (privé-site), ook als kale base64', async () => {
+  nep([tokenRoutes(true)[1]]) // geen route voor /publickey: die mag niet worden aangeroepen
+  const kaal = pem.replace(/-----[A-Z ]+-----/g, '').replace(/\s+/g, '')
+  process.env.POWERPAGES_PUBLIC_KEY = kaal
+  try {
+    const door = await controleerInformatiebeheerder(`Bearer ${await token()}`)
+    assert.equal(door.contactId, CONTACT)
+  } finally {
+    delete process.env.POWERPAGES_PUBLIC_KEY
+  }
+})
+
+test('site stuurt door naar aanmelden: duidelijke fout, geen 401', async () => {
+  nep([['GET', /\/_services\/auth\/publickey$/, () => [302, '']]])
+  await assert.rejects(controleerInformatiebeheerder(`Bearer ${await token()}`), (e) => !(e instanceof GeenToegang) && /POWERPAGES_PUBLIC_KEY/.test(e.message))
+})
+
 // ── Overzicht ──
 test('lijstTeams: alle teams, gesorteerd, met aanvraag uit de markering', async () => {
   const aanroepen = nep([

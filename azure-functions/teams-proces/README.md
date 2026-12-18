@@ -138,6 +138,7 @@ JSON) geeft direct `400`.
 | `INFORMATIEBEHEERDERS_GROEP_ID` | Optioneel. Extra eigenaren uit een Entra-groep (geneste groepen tellen mee). |
 | `TEAMS_ZICHTBAARHEID` | `private` (standaard) of `public`. Alleen voor aanvragen zonder `zs_teaminstellingen`; anders bepaalt het sjabloon de zichtbaarheid en de overige Teams-instellingen. |
 | `POWERPAGES_SITE_URL` | Teambeheer: adres van de site, bijv. `https://falcotademo.powerappsportals.com`. De Function haalt hier de publieke sleutel op om het token te controleren. |
+| `POWERPAGES_PUBLIC_KEY` | Teambeheer, nodig bij een **privé-site**: de publieke sleutel van de site (inhoud van `<site>/_services/auth/publickey`, opgehaald terwijl je bent aangemeld). Bij een privé-site stuurt dat adres de Function door naar de aanmelding. Opnieuw zetten als Power Pages de sleutel vervangt (dan geeft Teambeheer 401). |
 | `POWERPAGES_CLIENT_ID` | Teambeheer: `teams-aanvragen-teambeheer`, gelijk aan site-instelling `ImplicitGrantFlow/RegisteredClientId` en `VITE_TEAMBEHEER_CLIENT_ID` in `.env.production`. |
 | `AzureWebJobsStorage` | Opslagaccount van de Function App (nodig voor Durable Functions). |
 
