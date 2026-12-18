@@ -135,7 +135,7 @@ JSON) geeft direct `400`.
 | `INFORMATIEBEHEERDER_WEBROL_ID` | Id van de webrol Informatiebeheerder. Voor deze site: `62e256d5-4217-427f-9735-c899bbc17283` (zie `.powerpages-site/web-roles/Informatiebeheerder.webrole.yml`). |
 | `DATAVERSE_WEBROL_RELATIE` | Optioneel. N:N-relatie tussen webrol en contactpersoon, standaard `powerpagecomponent_mspp_webrole_contact` (uitgebreid datamodel). |
 | `INFORMATIEBEHEERDERS` | Optioneel. Extra eigenaren: UPN's of object-ID's, gescheiden door komma's. |
-| `INFORMATIEBEHEERDERS_GROEP_ID` | Extra eigenaren uit een Entra-groep (geneste groepen tellen mee). Verplicht voor Teambeheer: alleen leden van deze groep mogen de beheer-endpoints gebruiken. |
+| `INFORMATIEBEHEERDERS_GROEP_ID` | Optioneel. Extra eigenaren uit een Entra-groep (geneste groepen tellen mee). Leden mogen ook Teambeheer gebruiken. |
 | `TEAMS_ZICHTBAARHEID` | `private` (standaard) of `public`. Alleen voor aanvragen zonder `zs_teaminstellingen`; anders bepaalt het sjabloon de zichtbaarheid en de overige Teams-instellingen. |
 | `TEAMBEHEER_CLIENT_ID` | Teambeheer: appId van de app-registratie *Teams Aanvragen - Teambeheer* (zet `scripts/teambeheer-app.sh`). Gelijk aan `VITE_TEAMBEHEER_CLIENT_ID` in `.env.production`. |
 | `ENTRA_TENANT_ID` | Teambeheer: tenant-id voor de tokencontrole (valt terug op `AZURE_TENANT_ID`). |
@@ -296,8 +296,10 @@ de Function voert alles uit met haar managed identity.
    SPA-redirect-URI `<site>/teambeheer/auth`; die pagina geeft het antwoord alleen door aan het hoofdvenster.
 2. De Function controleert handtekening (sleutels van Entra), issuer (`https://login.microsoftonline.com/<tenant>/v2.0`),
    audience, verloopdatum en de scope `Teambeheer.Beheren` (`src/lib/entratoken.js`).
-3. De Function controleert via Graph (`checkMemberGroups`) of de gebruiker lid is van de groep
-   `INFORMATIEBEHEERDERS_GROEP_ID`. Geen lid: `403`.
+3. De Function controleert of de gebruiker informatiebeheerder is, met dezelfde bron als bij het aanmaken van teams:
+   de contactpersonen met de webrol Informatiebeheerder (en eventueel `INFORMATIEBEHEERDERS` en
+   `INFORMATIEBEHEERDERS_GROEP_ID`). Het Entra-account wordt via het object-ID uit het token in Graph opgezocht en op
+   UPN, mail of otherMails gekoppeld aan het e-mailadres van de contactpersoon. Geen informatiebeheerder: `403`.
 
 Het token van Power Pages zelf (`/_services/auth/token`) gebruiken we niet: daarvoor is een eigen, door een CA
 ondertekend certificaat op de site nodig (foutmelding `PortalSTS0018`).
@@ -325,7 +327,7 @@ verandert niet mee.
    ```
    Het script maakt of werkt *Teams Aanvragen - Teambeheer* bij (scope `Teambeheer.Beheren`, SPA-redirect-URI,
    beheerderstoestemming) en zet `TEAMBEHEER_CLIENT_ID` en `ENTRA_TENANT_ID`. Zet de getoonde appId als
-   `VITE_TEAMBEHEER_CLIENT_ID` in `.env.production`. Controleer dat `INFORMATIEBEHEERDERS_GROEP_ID` is gezet.
+   `VITE_TEAMBEHEER_CLIENT_ID` in `.env.production`.
 4. **CORS** op de Function App: alleen het adres van de site toestaan:
    ```bash
    az functionapp cors add -n <function-app> -g <resourcegroep> --allowed-origins https://falcotademo.powerappsportals.com

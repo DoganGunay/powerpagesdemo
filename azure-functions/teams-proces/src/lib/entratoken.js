@@ -3,19 +3,22 @@
 // 1. De SPA vraagt met MSAL (stil, via de bestaande Entra-aanmelding) een toegangstoken voor de app-registratie
 //    "Teams Aanvragen - Teambeheer" (scope Teambeheer.Beheren). We controleren handtekening (sleutels van Entra ID),
 //    uitgever (onze tenant), audience (die app), scope en verloopdatum.
-// 2. Daarna vragen we Graph of de gebruiker (direct of via een geneste groep) lid is van de Entra-groep
-//    Informatiebeheerders. Het resultaat wordt kort onthouden om Graph te sparen.
+// 2. Daarna kijken we of de gebruiker informatiebeheerder is, met dezelfde bron als bij het aanmaken van teams:
+//    de contactpersonen met de Power Pages-webrol Informatiebeheerder (op e-mailadres gekoppeld aan het
+//    Entra-account), aangevuld met INFORMATIEBEHEERDERS en, als die is ingesteld, INFORMATIEBEHEERDERS_GROEP_ID.
+//    Het Entra-account zoeken we op via het object-ID uit het token, niet via de naam in het token.
+//    Resultaten worden kort onthouden om Dataverse en Graph te sparen.
 import { createRemoteJWKSet, jwtVerify } from 'jose'
 import { graph } from './graph.js'
+import { bepaalInformatiebeheerders } from './stappen.js'
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const GROEP_CACHE_MS = 5 * 60 * 1000
+const CACHE_MS = 2 * 60 * 1000
 export const SCOPE = 'Teambeheer.Beheren'
 
 export const entraInstellingen = () => ({
   tenantId: (process.env.ENTRA_TENANT_ID ?? process.env.AZURE_TENANT_ID ?? '').trim().toLowerCase(),
   clientId: (process.env.TEAMBEHEER_CLIENT_ID ?? '').trim().toLowerCase(),
-  groepId: (process.env.INFORMATIEBEHEERDERS_GROEP_ID ?? '').trim().toLowerCase(),
 })
 
 export class GeenToegang extends Error {
@@ -29,31 +32,46 @@ export class GeenToegang extends Error {
 export const sleutelDeps = { maakSleutelset: (tenantId) => createRemoteJWKSet(new URL(`https://login.microsoftonline.com/${tenantId}/discovery/v2.0/keys`)) }
 
 let sleutelset
-const leden = new Map() // oid -> { ib, tot }
+let ibLijst // { personen, tot }
+const gebruikers = new Map() // oid -> { ib, tot }
 
 export const resetCaches = () => {
   sleutelset = undefined
-  leden.clear()
+  ibLijst = undefined
+  gebruikers.clear()
 }
 
-const isInformatiebeheerder = async (oid, groepId) => {
-  const onthouden = leden.get(oid)
+const haalIbLijst = async () => {
+  if (ibLijst && ibLijst.tot > Date.now()) return ibLijst.personen
+  const { personen } = await bepaalInformatiebeheerders()
+  ibLijst = { personen, tot: Date.now() + CACHE_MS }
+  return personen
+}
+
+const isInformatiebeheerder = async (oid) => {
+  const onthouden = gebruikers.get(oid)
   if (onthouden && onthouden.tot > Date.now()) return onthouden.ib
-  const { body } = await graph('POST', `/users/${oid}/checkMemberGroups`, { groupIds: [groepId] })
-  const ib = (body?.value ?? []).map((g) => String(g).toLowerCase()).includes(groepId)
-  leden.set(oid, { ib, tot: Date.now() + GROEP_CACHE_MS })
+  const personen = await haalIbLijst()
+  let ib = personen.some((p) => String(p.entraId ?? '').toLowerCase() === oid)
+  if (!ib) {
+    const { body } = await graph('GET', `/users/${oid}?$select=id,userPrincipalName,mail,otherMails`)
+    const adressen = [body?.userPrincipalName, body?.mail, ...(body?.otherMails ?? [])]
+      .filter(Boolean)
+      .map((a) => String(a).toLowerCase())
+    ib = personen.some((p) => p.upn && adressen.includes(String(p.upn).toLowerCase()))
+  }
+  gebruikers.set(oid, { ib, tot: Date.now() + CACHE_MS })
   return ib
 }
 
 /**
- * Controleert de Authorization-header en het lidmaatschap van de groep Informatiebeheerders.
+ * Controleert de Authorization-header en of de gebruiker informatiebeheerder is.
  * @returns {Promise<{ oid: string, naam: string, email: string }>}
- * @throws {GeenToegang} 401 zonder geldig token, 403 zonder lidmaatschap
+ * @throws {GeenToegang} 401 zonder geldig token, 403 als de gebruiker geen informatiebeheerder is
  */
 export const controleerInformatiebeheerder = async (authHeader) => {
-  const { tenantId, clientId, groepId } = entraInstellingen()
-  if (!GUID.test(tenantId) || !GUID.test(clientId) || !GUID.test(groepId))
-    throw new Error('ENTRA_TENANT_ID, TEAMBEHEER_CLIENT_ID en INFORMATIEBEHEERDERS_GROEP_ID moeten zijn ingesteld')
+  const { tenantId, clientId } = entraInstellingen()
+  if (!GUID.test(tenantId) || !GUID.test(clientId)) throw new Error('ENTRA_TENANT_ID en TEAMBEHEER_CLIENT_ID moeten zijn ingesteld')
   const token = String(authHeader ?? '').match(/^Bearer\s+(.+)$/i)?.[1]
   if (!token) throw new GeenToegang(401, 'Geen token meegestuurd')
 
@@ -72,7 +90,7 @@ export const controleerInformatiebeheerder = async (authHeader) => {
   if (!scopes.includes(SCOPE)) throw new GeenToegang(401, `Token mist scope ${SCOPE}`)
   const oid = String(payload.oid ?? '').toLowerCase()
   if (!GUID.test(oid)) throw new GeenToegang(401, 'Token bevat geen gebruiker')
-  if (!(await isInformatiebeheerder(oid, groepId))) throw new GeenToegang(403, 'Alleen voor informatiebeheerders')
+  if (!(await isInformatiebeheerder(oid))) throw new GeenToegang(403, 'Alleen voor informatiebeheerders')
 
   const email = String(payload.preferred_username ?? payload.upn ?? payload.email ?? '').toLowerCase()
   return { oid, naam: String(payload.name ?? email ?? oid), email }

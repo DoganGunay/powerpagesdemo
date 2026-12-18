@@ -13,7 +13,7 @@
 //   GET    /api/beheer/teams/{id}/logboek
 //
 // Beveiliging: geen functiesleutel (die zou in de browser staan), maar een Entra ID-toegangstoken (MSAL) plus een
-// controle op lidmaatschap van de Entra-groep Informatiebeheerders (zie lib/entratoken.js). CORS staat op de Function App
+// controle op de webrol Informatiebeheerder (zie lib/entratoken.js). CORS staat op de Function App
 // alleen open voor het adres van de site.
 import { app } from '@azure/functions'
 import { controleerInformatiebeheerder, GeenToegang } from '../lib/entratoken.js'

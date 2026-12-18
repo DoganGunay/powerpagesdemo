@@ -9,7 +9,6 @@
     "AZURE_CLIENT_ID": "<alleen lokaal: app-registratie met de Graph-rechten uit de README>",
     "AZURE_CLIENT_SECRET": "<alleen lokaal; in Azure gebruikt de Function haar managed identity>",
     "TEAMS_ZICHTBAARHEID": "private",
-    "INFORMATIEBEHEERDERS_GROEP_ID": "<object-id van de Entra-groep Informatiebeheerders>",
     "TEAMBEHEER_CLIENT_ID": "<appId van Teams Aanvragen - Teambeheer, zie scripts/teambeheer-app.sh>",
     "ENTRA_TENANT_ID": "<tenant-id>"
   }
