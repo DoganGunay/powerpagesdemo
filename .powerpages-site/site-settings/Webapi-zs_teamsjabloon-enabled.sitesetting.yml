@@ -1,0 +1,4 @@
+description: Web API voor teamsjablonen (type team met Teams-instellingen)
+id: d3409289-a789-42ed-8aea-091a4ad68527
+name: Webapi/zs_teamsjabloon/enabled
+value: true

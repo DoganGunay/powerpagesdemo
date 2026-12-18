@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { Icon, TYPE_ICON } from '../components/Icon'
+import { Icon } from '../components/Icon'
+import { useSjablonen } from '../sjablonen'
 import { PersoonChip, PersoonKiezer, PersoonZoeker, zelfdePersoon } from '../components/PersoonZoeker'
-import { AFDELINGEN, STANDAARD_KANALEN, THEMAS, TYPE_TEAM, label } from '../data/options'
+import { AFDELINGEN, STANDAARD_KANALEN, THEMAS, label } from '../data/options'
 import { aanvraagService } from '../services/aanvraagService'
 import { displayName, getCurrentUser } from '../services/auth'
 import { gebruikersService } from '../services/gebruikersService'
 import type { Kanaal, Persoon } from '../types'
-
-const PREFIX: Record<number, string> = { 100000000: 'PRJ', 100000001: 'KEN', 100000002: 'OVL', 100000003: 'SAM' }
 
 const STAPPEN = [
   { titel: 'Type en naam', sub: 'Waarvoor is het team?' },
@@ -19,7 +18,7 @@ const STAPPEN = [
 ]
 
 interface FormState {
-  typeTeam?: number
+  sjabloonId?: string
   naam: string
   omschrijving: string
   afdeling?: number
@@ -34,7 +33,7 @@ type Errors = Partial<Record<string, string>>
 function validate(stap: number, f: FormState): Errors {
   const e: Errors = {}
   if (stap === 0) {
-    if (!f.typeTeam) e.typeTeam = 'Kies een type team.'
+    if (!f.sjabloonId) e.sjabloonId = 'Kies een type team.'
     if (f.naam.trim().length < 3) e.naam = 'Geef het team een naam van minimaal 3 tekens.'
     else if (f.naam.length > 60) e.naam = 'Gebruik maximaal 60 tekens.'
   }
@@ -53,6 +52,7 @@ export default function NieuweAanvraag() {
   // De aangemelde gebruiker opzoeken in de User-tabel, zodat "ik" ook een systemuserid heeft.
   const [ik, setIk] = useState<Persoon>(basisIk)
 
+  const sj = useSjablonen()
   const [stap, setStap] = useState(0)
   const [bereikt, setBereikt] = useState(0)
   const [errors, setErrors] = useState<Errors>({})
@@ -81,9 +81,10 @@ export default function NieuweAanvraag() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const gekozen = sj.vind(f.sjabloonId)
   const volledigeNaam = useMemo(
-    () => (f.typeTeam ? `${PREFIX[f.typeTeam]} - ${f.naam.trim() || '…'}` : f.naam.trim() || '…'),
-    [f.typeTeam, f.naam],
+    () => (gekozen ? `${gekozen.voorvoegsel} - ${f.naam.trim() || '…'}` : f.naam.trim() || '…'),
+    [gekozen, f.naam],
   )
 
   const naar = (doel: number) => {
@@ -108,7 +109,7 @@ export default function NieuweAanvraag() {
     setFout(null)
     try {
       const id = await aanvraagService.indienen({
-        typeTeam: f.typeTeam!,
+        sjabloonId: f.sjabloonId!,
         naam: volledigeNaam,
         omschrijving: f.omschrijving.trim() || undefined,
         afdeling: f.afdeling!,
@@ -185,18 +186,21 @@ export default function NieuweAanvraag() {
                 <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
                   <legend className="field-label" style={{ marginBottom: 8 }}>Type team</legend>
                   <div className="choice-grid">
-                    {TYPE_TEAM.map((t) => (
-                      <label className="choice" key={t.value}>
-                        <input type="radio" name="typeTeam" checked={f.typeTeam === t.value} onChange={() => set('typeTeam', t.value)} />
-                        <span className="ico"><Icon name={TYPE_ICON[t.value]} /></span>
+                    {sj.actieve.map((t) => (
+                      <label className="choice" key={t.id}>
+                        <input type="radio" name="sjabloon" checked={f.sjabloonId === t.id} onChange={() => set('sjabloonId', t.id)} />
+                        <span className="ico"><Icon name={t.icoon} /></span>
                         <span>
-                          <span className="t">{t.label}</span>
-                          <span className="d">{t.omschrijving}</span>
+                          <span className="t">{t.naam}</span>
+                          {t.omschrijving && <span className="d">{t.omschrijving}</span>}
+                          <span className="d"><Icon name={t.instellingen.zichtbaarheid === 'openbaar' ? 'user' : 'lock'} size={12} /> {t.instellingen.zichtbaarheid === 'openbaar' ? 'Openbaar team' : 'Privé team'}</span>
                         </span>
                       </label>
                     ))}
                   </div>
-                  {errors.typeTeam && <span className="error">{errors.typeTeam}</span>}
+                  {sj.laden && <span className="hint">Typen laden…</span>}
+                  {!sj.laden && !sj.actieve.length && <span className="error">{sj.fout ?? 'Er zijn nog geen typen team ingesteld. Neem contact op met informatiebeheer.'}</span>}
+                  {errors.sjabloonId && <span className="error">{errors.sjabloonId}</span>}
                 </fieldset>
                 <div className="field">
                   <label htmlFor="naam">Naam van het team</label>
@@ -205,7 +209,7 @@ export default function NieuweAanvraag() {
                   <span className="hint">Het voorvoegsel volgt uit het type team, volgens de naamconventie.</span>
                   {errors.naam && <span className="error">{errors.naam}</span>}
                   <div className="name-preview" aria-live="polite">
-                    <span className="team-tile">{f.typeTeam ? PREFIX[f.typeTeam] : '?'}</span>
+                    <span className="team-tile">{gekozen ? gekozen.voorvoegsel : '?'}</span>
                     <div>
                       <div className="small muted">Zo heet het team in Teams</div>
                       <strong>{volledigeNaam}</strong>
@@ -270,7 +274,7 @@ export default function NieuweAanvraag() {
             {stap === 4 && (
               <div className="summary stack">
                 <dl>
-                  <dt>Type team</dt><dd>{label(TYPE_TEAM, f.typeTeam)}</dd>
+                  <dt>Type team</dt><dd>{gekozen?.naam ?? '—'}</dd>
                   <dt>Naam van het team</dt><dd>{volledigeNaam}</dd>
                   {f.omschrijving && (<><dt>Omschrijving</dt><dd>{f.omschrijving}</dd></>)}
                   <dt>Afdeling</dt><dd>{label(AFDELINGEN, f.afdeling)}</dd>

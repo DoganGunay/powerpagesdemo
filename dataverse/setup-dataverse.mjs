@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Maakt de Dataverse-tabel zs_teamsaanvraag aan met alle kolommen en de relaties, plus de koppeltabel zs_teameigenaar.
+// Maakt de Dataverse-tabel zs_teamsaanvraag aan met alle kolommen en de relaties, plus de koppeltabel zs_teameigenaar
+// en de sjablonen (zs_teamsjabloon). Bestaande aanvragen krijgen het sjabloon dat bij hun oude type team hoort.
 // Gebruik:
 //   DATAVERSE_URL=https://<org>.crm4.dynamics.com node dataverse/setup-dataverse.mjs [--solution TeamsAanvragen]
 // Aanmelden (in deze volgorde):
@@ -150,12 +151,12 @@ const geheelGetal = (schema, display, min = 0, max = 100) => ({
   Format: 'None',
 })
 
-const jaNee = (schema, display) => ({
+const jaNee = (schema, display, standaard = false) => ({
   '@odata.type': 'Microsoft.Dynamics.CRM.BooleanAttributeMetadata',
   SchemaName: schema,
   DisplayName: lbl(display),
   RequiredLevel: { Value: 'None' },
-  DefaultValue: false,
+  DefaultValue: standaard,
   OptionSet: {
     '@odata.type': 'Microsoft.Dynamics.CRM.BooleanOptionSetMetadata',
     TrueOption: { Value: 1, Label: lbl('Ja') },
@@ -224,6 +225,8 @@ const KOLOMMEN = [
   jaNee('zs_Bevestigd', 'Eigenaar heeft bevestiging gegeven'),
   // Gezet door het achtergrondproces bij archiveren: vandaag plus de langste bewaartermijn van de categorieën.
   datum('zs_BewarenTot', 'Bewaren tot'),
+  // Kopie van de instellingen van het sjabloon, gezet door het portaal op het moment van Goedkeuren (Graph-vorm).
+  memo('zs_Teaminstellingen', 'Teaminstellingen (JSON)', 4000),
 ]
 
 /**
@@ -277,6 +280,47 @@ const LOG_KOLOMMEN = [
   memo('zs_Details', 'Details', 4000),
   text('zs_UitgevoerdDoorNaam', 'Uitgevoerd door', 200),
   text('zs_UitgevoerdDoorEmail', 'Uitgevoerd door (e-mail)', 200),
+]
+
+/**
+ * Sjablonen (type team) met de Teams-instellingen waarmee het team wordt aangemaakt. Informatiebeheerders beheren ze
+ * in het portaal onder Instellingen. Vervangt de keuzekolom zs_typeteam; een aanvraag verwijst er met zs_sjabloon naar.
+ * De ja/nee-kolommen volgen de instellingen die Microsoft Graph op een team kent (memberSettings, guestSettings,
+ * messagingSettings, funSettings); de standaardwaarden zijn die van Teams zelf.
+ */
+const SJABLOON_TABLE = 'zs_teamsjabloon'
+const SJABLOON_KOLOMMEN = [
+  memo('zs_Omschrijving', 'Omschrijving', 1000),
+  text('zs_Voorvoegsel', 'Voorvoegsel teamnaam', 10),
+  text('zs_Icoon', 'Icoon', 30),
+  geheelGetal('zs_Volgorde', 'Volgorde', 0, 1000),
+  choice('zs_Zichtbaarheid', 'Zichtbaarheid', ['Privé', 'Openbaar'], 'None'),
+  jaNee('zs_LedenKanalenBeheren', 'Leden mogen kanalen maken en bewerken', true),
+  jaNee('zs_LedenPrivekanalen', 'Leden mogen privékanalen maken', true),
+  jaNee('zs_LedenKanalenVerwijderen', 'Leden mogen kanalen verwijderen', true),
+  jaNee('zs_LedenApps', 'Leden mogen apps toevoegen en verwijderen', true),
+  jaNee('zs_LedenTabbladen', 'Leden mogen tabbladen beheren', true),
+  jaNee('zs_LedenConnectors', 'Leden mogen connectors beheren', true),
+  jaNee('zs_GastenKanalenBeheren', 'Gasten mogen kanalen maken en bewerken', false),
+  jaNee('zs_GastenKanalenVerwijderen', 'Gasten mogen kanalen verwijderen', false),
+  jaNee('zs_BerichtenBewerken', 'Gebruikers mogen hun berichten bewerken', true),
+  jaNee('zs_BerichtenVerwijderen', 'Gebruikers mogen hun berichten verwijderen', true),
+  jaNee('zs_EigenaarBerichtenVerwijderen', 'Eigenaren mogen berichten verwijderen', true),
+  jaNee('zs_TeamVermeldingen', '@team-vermeldingen toestaan', true),
+  jaNee('zs_KanaalVermeldingen', '@kanaal-vermeldingen toestaan', true),
+  jaNee('zs_Giphy', "GIF's toestaan", true),
+  choice('zs_GiphyFilter', "Inhoudsfilter GIF's", ['Gemiddeld', 'Streng'], 'None'),
+  jaNee('zs_Stickers', 'Stickers en memes toestaan', true),
+  jaNee('zs_AangepasteMemes', 'Aangepaste memes toestaan', true),
+  // Waarde van de oude keuzekolom zs_typeteam; alleen gebruikt om bestaande aanvragen om te zetten.
+  geheelGetal('zs_OudTypeTeam', 'Oude keuzewaarde type team', 0, 2147483647),
+]
+/** Startset: de vier typen uit de oude keuzekolom, met de standaardinstellingen van Teams. */
+const SJABLONEN = [
+  { naam: 'Project', voorvoegsel: 'PRJ', icoon: 'project', oud: 100000000, omschrijving: 'Tijdelijk team rond een project met een duidelijke einddatum.' },
+  { naam: 'Kennis', voorvoegsel: 'KEN', icoon: 'kennis', oud: 100000001, omschrijving: 'Kennis delen en vastleggen binnen een vakgebied of netwerk.' },
+  { naam: 'Overleg', voorvoegsel: 'OVL', icoon: 'overleg', oud: 100000002, omschrijving: 'Vaste overlegstructuur, zoals een werkgroep of commissie.' },
+  { naam: 'Samenwerking', voorvoegsel: 'SAM', icoon: 'samenwerking', oud: 100000003, omschrijving: 'Doorlopende samenwerking binnen of tussen afdelingen.' },
 ]
 
 // Direct na het aanmaken van een tabel geeft Dataverse soms een algemene fout (0x80040216). Opnieuw proberen
@@ -418,6 +462,7 @@ async function main() {
   await maakEigenaarTabel()
   await maakCategorieTabel()
   await maakLogTabel()
+  await maakSjabloonTabel()
 
   await call('POST', 'PublishAllXml', {})
   const def = await call('GET', `EntityDefinitions(LogicalName='${TABLE}')?$select=EntitySetName`)
@@ -559,6 +604,90 @@ async function maakLogTabel() {
   await call('POST', 'PublishAllXml', {})
   const { EntitySetName: set } = await call('GET', `EntityDefinitions(LogicalName='${LOG_TABLE}')?$select=EntitySetName`)
   if (set !== 'zs_teambeheerlogs') console.log(`Let op: entity set is ${set}; pas LOG_SET aan in azure-functions/teams-proces/src/lib/teambeheer.js.`)
+}
+
+async function maakSjabloonTabel() {
+  const bestaand = await call('GET', `EntityDefinitions(LogicalName='${SJABLOON_TABLE}')?$select=LogicalName`)
+  if (!bestaand) {
+    console.log(`Tabel ${SJABLOON_TABLE} aanmaken…`)
+    await call('POST', 'EntityDefinitions', {
+      '@odata.type': 'Microsoft.Dynamics.CRM.EntityMetadata',
+      SchemaName: 'zs_TeamSjabloon',
+      DisplayName: lbl('Teamsjabloon'),
+      DisplayCollectionName: lbl('Teamsjablonen'),
+      Description: lbl('Type team met de Teams-instellingen waarmee een aangevraagd team wordt aangemaakt'),
+      OwnershipType: 'OrganizationOwned',
+      HasActivities: false,
+      HasNotes: false,
+      IsActivity: false,
+      Attributes: [{ ...text('zs_Naam', 'Naam', 100, 'ApplicationRequired'), IsPrimaryName: true }],
+    })
+  } else {
+    console.log(`Tabel ${SJABLOON_TABLE} bestaat al.`)
+  }
+  for (const kolom of SJABLOON_KOLOMMEN) {
+    const logical = kolom.SchemaName.toLowerCase()
+    const exists = await call('GET', `EntityDefinitions(LogicalName='${SJABLOON_TABLE}')/Attributes(LogicalName='${logical}')?$select=LogicalName`)
+    if (exists) {
+      console.log(`  = ${logical}`)
+      await vulKeuzesAan(kolom, logical, SJABLOON_TABLE)
+      continue
+    }
+    await maakKolom(kolom, SJABLOON_TABLE)
+    console.log(`  + ${logical}`)
+  }
+  // Een sjabloon dat een aanvraag gebruikt, kan niet worden verwijderd (Restrict); deactiveren kan wel.
+  await maakRelatie('zs_teamsjabloon_teamsaanvraag_sjabloon', SJABLOON_TABLE, TABLE, 'zs_Sjabloon', 'Type team (sjabloon)', 'Restrict')
+
+  await call('POST', 'PublishAllXml', {})
+  const { EntitySetName: set } = await call('GET', `EntityDefinitions(LogicalName='${SJABLOON_TABLE}')?$select=EntitySetName`)
+  if (set !== 'zs_teamsjabloons') console.log(`Let op: entity set is ${set}; pas SJABLOON_SET aan in src/services/sjabloonService.ts.`)
+
+  // Startset vullen. Bestaande sjablonen (op naam) blijven ongemoeid, zodat wijzigingen van informatiebeheer blijven staan.
+  const lees = async () => (await call('GET', `${set}?$select=zs_teamsjabloonid,zs_naam,zs_oudtypeteam`))?.value ?? []
+  let rijen = await lees()
+  if (rijen.length === 0) {
+    for (const [i, sj] of SJABLONEN.entries()) {
+      await call('POST', set, {
+        zs_naam: sj.naam,
+        zs_omschrijving: sj.omschrijving,
+        zs_voorvoegsel: sj.voorvoegsel,
+        zs_icoon: sj.icoon,
+        zs_volgorde: (i + 1) * 10,
+        zs_zichtbaarheid: 100000000,
+        zs_giphyfilter: 100000000,
+        zs_oudtypeteam: sj.oud,
+      })
+      console.log(`    + sjabloon ${sj.naam}`)
+    }
+    rijen = await lees()
+  }
+  await zetSjabloonOpAanvragen(rijen.filter((r) => r.zs_teamsjabloonid && r.zs_oudtypeteam != null), set)
+}
+
+/**
+ * Migratie: aanvragen die nog alleen de oude keuzekolom zs_typeteam hebben, krijgen het bijbehorende sjabloon.
+ * Veilig om opnieuw te draaien; aanvragen met een sjabloon blijven ongemoeid. De keuzekolom zelf blijft bestaan.
+ */
+async function zetSjabloonOpAanvragen(sjablonen, sjabloonSet) {
+  if (!sjablonen.length) return
+  const filter = encodeURIComponent('_zs_sjabloon_value eq null and zs_typeteam ne null')
+  let volgende = `zs_teamsaanvraags?$select=zs_teamsaanvraagid,zs_typeteam&$filter=${filter}`
+  let aantal = 0
+  while (volgende) {
+    const res = await call('GET', volgende)
+    for (const rij of res?.value ?? []) {
+      const sj = sjablonen.find((s) => Number(s.zs_oudtypeteam) === Number(rij.zs_typeteam))
+      if (!sj) continue
+      await call('PATCH', `zs_teamsaanvraags(${rij.zs_teamsaanvraagid})`, {
+        'zs_Sjabloon@odata.bind': `/${sjabloonSet}(${sj.zs_teamsjabloonid})`,
+      })
+      aantal++
+    }
+    const next = res?.['@odata.nextLink']
+    volgende = next ? next.slice(next.indexOf('/api/data/v9.2/') + '/api/data/v9.2/'.length) : undefined
+  }
+  console.log(`  Migratie: ${aantal} aanvra${aantal === 1 ? 'ag' : 'gen'} gekoppeld aan een sjabloon.`)
 }
 
 main().catch((e) => {

@@ -45,10 +45,3 @@ export function Icon({ name, size = 18, className }: { name: keyof typeof paths 
     </svg>
   )
 }
-
-export const TYPE_ICON: Record<number, string> = {
-  100000000: 'project',
-  100000001: 'kennis',
-  100000002: 'overleg',
-  100000003: 'samenwerking',
-}

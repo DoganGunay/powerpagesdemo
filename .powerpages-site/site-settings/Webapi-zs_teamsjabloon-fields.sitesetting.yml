@@ -1,0 +1,4 @@
+description: Velden van teamsjablonen; informatiebeheerders beheren ze onder Instellingen
+id: fd57dbff-d739-4dba-ada8-a1c80aa6fd02
+name: Webapi/zs_teamsjabloon/fields
+value: "zs_teamsjabloonid,zs_naam,zs_omschrijving,zs_voorvoegsel,zs_icoon,zs_volgorde,zs_zichtbaarheid,zs_ledenkanalenbeheren,zs_ledenprivekanalen,zs_ledenkanalenverwijderen,zs_ledenapps,zs_ledentabbladen,zs_ledenconnectors,zs_gastenkanalenbeheren,zs_gastenkanalenverwijderen,zs_berichtenbewerken,zs_berichtenverwijderen,zs_eigenaarberichtenverwijderen,zs_teamvermeldingen,zs_kanaalvermeldingen,zs_giphy,zs_giphyfilter,zs_stickers,zs_aangepastememes,statecode,statuscode,modifiedon"

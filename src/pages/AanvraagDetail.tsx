@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
+import { useSjablonen } from '../sjablonen'
 import { PersoonChip, PersoonKiezer, PersoonZoeker, zelfdePersoon } from '../components/PersoonZoeker'
 import { StatusBadge } from '../components/StatusBadge'
 import {
-  ACHTERGROND_BEZIG, AFDELINGEN, AFSLUITWIJZE, PROCES_STAPPEN, TEAM_STATUSSEN, THEMAS, TYPE_TEAM, afsluitStappen, isAfsluitAfwijzing,
+  ACHTERGROND_BEZIG, AFDELINGEN, AFSLUITWIJZE, PROCES_STAPPEN, TEAM_STATUSSEN, THEMAS, afsluitStappen, isAfsluitAfwijzing,
   isAfsluitStatus, isBewerkbaar, kiesbareStatussen, label, langsteTermijn, statusDef, verwijderreden,
 } from '../data/options'
 import { aanvraagService } from '../services/aanvraagService'
@@ -46,6 +47,7 @@ export default function AanvraagDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
   const beheerder = isInformatiebeheerder(getCurrentUser())
+  const sj = useSjablonen()
   const [a, setA] = useState<Aanvraag | null>(null)
   const [concept, setConcept] = useState<Aanvraag | null>(null)
   const [loading, setLoading] = useState(true)
@@ -101,6 +103,13 @@ export default function AanvraagDetail() {
   const bewerkbaar = isBewerkbaar(a.status)
   const statusKeuzes = kiesbareStatussen(a.status, a.afsluitwijze)
   const set = <K extends keyof Aanvraag>(k: K, v: Aanvraag[K]) => setConcept({ ...concept, [k]: v })
+  /** Ander type team: het voorvoegsel van de teamnaam gaat mee (PRJ - Naam wordt KEN - Naam). */
+  const kiesSjabloon = (id: string) => {
+    const oud = sj.vind(concept.sjabloonId)?.voorvoegsel
+    const nieuw = sj.vind(id)?.voorvoegsel
+    const naam = oud && nieuw && concept.naam.startsWith(`${oud} - `) ? `${nieuw} - ${concept.naam.slice(oud.length + 3)}` : concept.naam
+    setConcept({ ...concept, sjabloonId: id, naam })
+  }
   const gewijzigd = JSON.stringify(a) !== JSON.stringify(concept)
   // Afsluiten afwijzen vraagt om een nieuwe, niet-lege toelichting die de eerdere notities niet wist.
   const oudeNotitie = (a.beoordelingsnotitie ?? '').trim()
@@ -140,7 +149,7 @@ export default function AanvraagDetail() {
   const Readonly = (
     <div className="summary">
       <dl>
-        <dt>Type team</dt><dd>{label(TYPE_TEAM, a.typeTeam)}</dd>
+        <dt>Type team</dt><dd>{sj.naam(a.sjabloonId)}</dd>
         <dt>Naam van het team</dt><dd>{a.naam}</dd>
         {a.omschrijving && (<><dt>Omschrijving</dt><dd>{a.omschrijving}</dd></>)}
         <dt>Afdeling</dt><dd>{label(AFDELINGEN, a.afdeling)}</dd>
@@ -159,9 +168,13 @@ export default function AanvraagDetail() {
       <div className="grid-2">
         <div className="field">
           <label htmlFor="d-type">Type team</label>
-          <select id="d-type" className="select" value={concept.typeTeam} onChange={(e) => set('typeTeam', Number(e.target.value))}>
-            {TYPE_TEAM.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          <select id="d-type" className="select" value={concept.sjabloonId} onChange={(e) => kiesSjabloon(e.target.value)}>
+            {/* Actieve sjablonen, plus het huidige als dat inmiddels inactief is. */}
+            {sj.sjablonen.filter((o) => o.actief || o.id === a.sjabloonId).map((o) => (
+              <option key={o.id} value={o.id}>{o.naam}{o.actief ? '' : ' (inactief)'}</option>
+            ))}
           </select>
+          <span className="hint">De Teams-instellingen van dit type worden bij Goedkeuren vastgelegd.</span>
         </div>
         <div className="field">
           <label htmlFor="d-naam">Naam van het team</label>

@@ -441,3 +441,30 @@ main { padding-block: 32px 64px; }
 .tabs button:hover { color: var(--ink); }
 .tabs button.active { color: var(--primary); border-bottom-color: var(--primary); }
 .tabs button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+/* Instellingen: sjablonen */
+.sjabloon-row { align-items: center; }
+.linkknop { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.linkknop:hover { color: var(--primary); text-decoration: underline; }
+.icoon-keuze {
+  width: 42px; height: 42px; border-radius: 10px; display: grid; place-items: center; cursor: pointer;
+  border: 1.5px solid var(--line-strong); background: var(--surface); color: var(--muted);
+}
+.icoon-keuze:hover { border-color: var(--primary); }
+.icoon-keuze.gekozen { border-color: var(--primary); background: var(--teams-tint); color: var(--teams); box-shadow: 0 0 0 1px var(--primary) inset; }
+.icoon-keuze:has(input:focus-visible) { outline: 3px solid color-mix(in srgb, var(--teams) 55%, transparent); outline-offset: 2px; }
+.schakelaar { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; padding: 6px 0; }
+.schakelaar input {
+  appearance: none; flex: none; width: 38px; height: 22px; border-radius: 999px; background: var(--line-strong);
+  position: relative; cursor: pointer; transition: background .15s; margin: 1px 0 0;
+}
+.schakelaar input::after {
+  content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+  transition: transform .15s; box-shadow: 0 1px 2px rgb(0 0 0 / .2);
+}
+.schakelaar input:checked { background: var(--primary); }
+.schakelaar input:checked::after { transform: translateX(16px); }
+.schakelaar input:focus-visible { outline: 3px solid color-mix(in srgb, var(--teams) 55%, transparent); outline-offset: 2px; }
+.schakelaar .t, .schakelaar .d { display: block; }
+.schakelaar .d { font-size: 0.84rem; color: var(--muted); }
+@media (max-width: 720px) { .sjabloon-row { grid-template-columns: 1fr; } }

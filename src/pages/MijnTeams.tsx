@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Icon, TYPE_ICON } from '../components/Icon'
+import { Icon } from '../components/Icon'
+import { useSjablonen } from '../sjablonen'
 import { StatusBadge } from '../components/StatusBadge'
-import { AFDELINGEN, TYPE_TEAM, VERWIJDERREDENEN, bewarenTot, label, langsteTermijn, verwijderreden } from '../data/options'
+import { AFDELINGEN, VERWIJDERREDENEN, bewarenTot, label, langsteTermijn, verwijderreden } from '../data/options'
 import { teamService } from '../services/aanvraagService'
 import { formatDatum, useVerversTijdensAanmaken } from '../hooks'
 import type { Afsluitverzoek, Afsluitwijze, Informatiecategorie, MijnTeam, Verwijderreden } from '../types'
@@ -12,6 +13,7 @@ import type { Afsluitverzoek, Afsluitwijze, Informatiecategorie, MijnTeam, Verwi
  * archiveren (met de soorten informatie, voor de bewaartermijn) of verwijderen. Een informatiebeheerder keurt dat goed of af.
  */
 export default function MijnTeams() {
+  const sj = useSjablonen()
   const [teams, setTeams] = useState<MijnTeam[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -78,13 +80,13 @@ export default function MijnTeams() {
             <div key={t.koppelingId} className="req-row">
               <div className="row" style={{ flexWrap: 'nowrap', gap: 14 }}>
                 <span className="choice" style={{ padding: 0, border: 0, background: 'none' }}>
-                  <span className="ico"><Icon name={TYPE_ICON[a.typeTeam]} /></span>
+                  <span className="ico"><Icon name={sj.icoon(a.sjabloonId)} /></span>
                 </span>
                 <div>
                   <Link className="title" to={`/aanvragen/${a.id}`}>{a.naam}</Link>
                   <div className="meta">
                     <span>{a.nummer}</span>
-                    <span>{label(TYPE_TEAM, a.typeTeam)}</span>
+                    <span>{sj.naam(a.sjabloonId)}</span>
                     <span>{label(AFDELINGEN, a.afdeling)}</span>
                         {a.status === 'afsluitenAangevraagd' && a.archiveringAangevraagdDoor && (
                       <span>{a.afsluitwijze === 'verwijderen' ? 'Verwijderen' : 'Archiveren'} aangevraagd door {a.archiveringAangevraagdDoor}</span>

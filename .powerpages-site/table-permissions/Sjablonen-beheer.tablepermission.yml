@@ -1,0 +1,12 @@
+adx_entitypermission_webrole:
+- 62e256d5-4217-427f-9735-c899bbc17283
+append: true
+appendto: true
+create: true
+delete: true
+entitylogicalname: zs_teamsjabloon
+entityname: Sjablonen - beheer
+id: 1f8273a0-3a41-43d1-8a2f-883daa4b69a0
+read: true
+scope: 756150000
+write: true
