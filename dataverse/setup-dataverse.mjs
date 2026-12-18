@@ -140,6 +140,15 @@ const memo = (schema, display, max = 10000) => ({
   Format: 'TextArea',
 })
 
+const datumTijd = (schema, display) => ({
+  '@odata.type': 'Microsoft.Dynamics.CRM.DateTimeAttributeMetadata',
+  SchemaName: schema,
+  DisplayName: lbl(display),
+  RequiredLevel: { Value: 'None' },
+  Format: 'DateAndTime',
+  DateTimeBehavior: { Value: 'UserLocal' },
+})
+
 const KOLOMMEN = [
   text('zs_Nummer', 'Nummer', 20, 'None', { AutoNumberFormat: 'TA-{SEQNUM:4}' }),
   choice('zs_TypeTeam', 'Type team', ['Project', 'Kennis', 'Overleg', 'Samenwerking']),
@@ -165,6 +174,10 @@ const KOLOMMEN = [
   text('zs_TeamUrl', 'Teams-link', 1000, 'None', { FormatName: { Value: 'Url' } }),
   text('zs_AanvragerNaam', 'Naam aanvrager', 200),
   text('zs_AanvragerEmail', 'E-mail aanvrager', 200, 'None', { FormatName: { Value: 'Email' } }),
+  // Gevuld door het portaal wanneer een informatiebeheerder de aanvraag op Vrijgeven zet.
+  text('zs_VrijgegevenDoorNaam', 'Vrijgegeven door', 200),
+  text('zs_VrijgegevenDoorEmail', 'E-mail vrijgegeven door', 200, 'None', { FormatName: { Value: 'Email' } }),
+  datumTijd('zs_VrijgegevenOp', 'Vrijgegeven op'),
 ]
 
 // Direct na het aanmaken van een tabel geeft Dataverse soms een algemene fout (0x80040216). Opnieuw proberen

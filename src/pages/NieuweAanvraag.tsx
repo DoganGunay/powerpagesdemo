@@ -10,13 +10,6 @@ import type { Kanaal, Persoon } from '../types'
 
 const PREFIX: Record<number, string> = { 100000000: 'PRJ', 100000001: 'KEN', 100000002: 'OVL', 100000003: 'SAM' }
 
-const KANAAL_SUGGESTIES: Record<number, string[]> = {
-  100000000: ['Planning', 'Documenten', 'Stuurgroep', 'Risico’s & issues'],
-  100000001: ['Protocollen', 'Literatuur', 'Casuïstiek', 'Scholing'],
-  100000002: ['Agenda & notulen', 'Actielijst', 'Besluiten'],
-  100000003: ['Roosters', 'Overdracht', 'Werkafspraken', 'Kwaliteit'],
-}
-
 const STAPPEN = [
   { titel: 'Type en naam', sub: 'Waarvoor is het team?' },
   { titel: 'Organisatie', sub: 'Afdeling, thema en verantwoordelijke' },
@@ -372,8 +365,6 @@ function KanalenStap({ f, set }: { f: FormState; set: SetFn }) {
     setFout(null)
   }
 
-  const suggesties = (f.typeTeam ? KANAAL_SUGGESTIES[f.typeTeam] : []).filter((s) => !bestaat(s))
-
   return (
     <>
       <p className="muted" style={{ margin: 0 }}>
@@ -400,18 +391,6 @@ function KanalenStap({ f, set }: { f: FormState; set: SetFn }) {
           </div>
         ))}
       </div>
-      {suggesties.length > 0 && (
-        <div className="stack" style={{ gap: 8 }}>
-          <span className="small muted">Veelgebruikt bij dit type team:</span>
-          <div className="chips">
-            {suggesties.map((s) => (
-              <button type="button" key={s} className="btn btn-sm" onClick={() => voegToe({ naam: s })}>
-                <Icon name="plus" size={14} /> {s}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
       <div className="card" style={{ boxShadow: 'none', background: 'var(--bg)' }}>
         <div className="card-body stack" style={{ padding: 16, gap: 12 }}>
           <div className="grid-2">

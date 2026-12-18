@@ -91,7 +91,7 @@ een Dataverse-omgeving met Power Pages, en in het Power Platform-beheercentrum `
      | Naam | Waarde |
      |---|---|
      | `Webapi/zs_teamsaanvraag/enabled` | `true` |
-     | `Webapi/zs_teamsaanvraag/fields` | `zs_teamsaanvraagid,zs_nummer,zs_naam,zs_typeteam,zs_omschrijving,zs_afdeling,zs_verantwoordelijkenaam,zs_verantwoordelijkeemail,zs_verantwoordelijkeid,zs_verantwoordelijke,zs_thema,zs_eigenaren,zs_kanalen,zs_status,zs_beoordelingsnotitie,zs_teamurl,zs_aanvragernaam,zs_aanvrageremail,zs_aanvrager,_zs_verantwoordelijke_value,_zs_aanvrager_value,createdon,modifiedon` (lookups ook als `_<naam>_value`, anders weigert de Web API `$select` erop) |
+     | `Webapi/zs_teamsaanvraag/fields` | `zs_teamsaanvraagid,zs_nummer,zs_naam,zs_typeteam,zs_omschrijving,zs_afdeling,zs_verantwoordelijkenaam,zs_verantwoordelijkeemail,zs_verantwoordelijkeid,zs_verantwoordelijke,zs_thema,zs_eigenaren,zs_kanalen,zs_status,zs_beoordelingsnotitie,zs_teamurl,zs_aanvragernaam,zs_aanvrageremail,zs_vrijgegevendoornaam,zs_vrijgegevendooremail,zs_vrijgegevenop,zs_aanvrager,_zs_verantwoordelijke_value,_zs_aanvrager_value,createdon,modifiedon` (lookups ook als `_<naam>_value`, anders weigert de Web API `$select` erop) |
      | `Authentication/OpenIdConnect/AzureAD/LoginClaimsMapping` | `firstname=given_name,lastname=family_name,emailaddress1=upn` |
      | `Authentication/OpenIdConnect/AzureAD/RegistrationClaimsMapping` | `firstname=given_name,lastname=family_name,emailaddress1=upn` |
 

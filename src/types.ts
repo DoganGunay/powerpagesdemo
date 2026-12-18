@@ -43,6 +43,10 @@ export interface Aanvraag {
   teamUrl?: string
   aanvragerNaam?: string
   aanvragerEmail?: string
+  /** Informatiebeheerder die op Vrijgeven drukte, met het moment waarop. */
+  vrijgegevenDoorNaam?: string
+  vrijgegevenDoorEmail?: string
+  vrijgegevenOp?: string
   aangemaaktOp: string
   gewijzigdOp: string
 }
