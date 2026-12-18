@@ -135,10 +135,10 @@ JSON) geeft direct `400`.
 | `INFORMATIEBEHEERDER_WEBROL_ID` | Id van de webrol Informatiebeheerder. Voor deze site: `62e256d5-4217-427f-9735-c899bbc17283` (zie `.powerpages-site/web-roles/Informatiebeheerder.webrole.yml`). |
 | `DATAVERSE_WEBROL_RELATIE` | Optioneel. N:N-relatie tussen webrol en contactpersoon, standaard `powerpagecomponent_mspp_webrole_contact` (uitgebreid datamodel). |
 | `INFORMATIEBEHEERDERS` | Optioneel. Extra eigenaren: UPN's of object-ID's, gescheiden door komma's. |
-| `INFORMATIEBEHEERDERS_GROEP_ID` | Optioneel. Extra eigenaren uit een Entra-groep (geneste groepen tellen mee). |
+| `INFORMATIEBEHEERDERS_GROEP_ID` | Extra eigenaren uit een Entra-groep (geneste groepen tellen mee). Verplicht voor Teambeheer: alleen leden van deze groep mogen de beheer-endpoints gebruiken. |
 | `TEAMS_ZICHTBAARHEID` | `private` (standaard) of `public`. Alleen voor aanvragen zonder `zs_teaminstellingen`; anders bepaalt het sjabloon de zichtbaarheid en de overige Teams-instellingen. |
-| `POWERPAGES_SITE_URL` | Teambeheer: adres van de site, bijv. `https://falcotademo.powerappsportals.com`. De Function haalt hier de publieke sleutel op om het token te controleren. |
-| `POWERPAGES_CLIENT_ID` | Teambeheer: `teams-aanvragen-teambeheer`, gelijk aan site-instelling `ImplicitGrantFlow/RegisteredClientId` en `VITE_TEAMBEHEER_CLIENT_ID` in `.env.production`. |
+| `TEAMBEHEER_CLIENT_ID` | Teambeheer: appId van de app-registratie *Teams Aanvragen - Teambeheer* (zet `scripts/teambeheer-app.sh`). Gelijk aan `VITE_TEAMBEHEER_CLIENT_ID` in `.env.production`. |
+| `ENTRA_TENANT_ID` | Teambeheer: tenant-id voor de tokencontrole (valt terug op `AZURE_TENANT_ID`). |
 | `AzureWebJobsStorage` | Opslagaccount van de Function App (nodig voor Durable Functions). |
 
 Een contactpersoon met de webrol maar zonder e-mailadres, of zonder bijbehorende Entra-gebruiker, wordt overgeslagen
@@ -291,12 +291,16 @@ en leden, naam en siteadres, kanalen en privacy. De SPA roept daarvoor `/api/beh
 de Function voert alles uit met haar managed identity.
 
 **Beveiliging.** Deze endpoints hebben geen functiesleutel (die zou in de browser staan). In plaats daarvan:
-1. De SPA haalt een ID-token bij de site: `POST /_services/auth/token?client_id=teams-aanvragen-teambeheer`
-   (OAuth implicit grant van Power Pages, standaard aan; client-id geregistreerd in site-instelling
-   `ImplicitGrantFlow/RegisteredClientId`).
-2. De Function controleert de handtekening met `<site>/_services/auth/publickey`, de audience en de verloopdatum.
-3. De Function controleert in Dataverse of de contactpersoon uit het token (`sub`) de webrol Informatiebeheerder heeft.
-   Zonder die webrol: `403`.
+1. De SPA meldt de gebruiker met MSAL (`@azure/msal-browser`) stil aan bij Entra ID (zelfde sessie als het portaal) en
+   vraagt een toegangstoken voor `api://<TEAMBEHEER_CLIENT_ID>/Teambeheer.Beheren`. De app-registratie heeft als
+   SPA-redirect-URI `<site>/teambeheer/auth`; die pagina geeft het antwoord alleen door aan het hoofdvenster.
+2. De Function controleert handtekening (sleutels van Entra), issuer (`https://login.microsoftonline.com/<tenant>/v2.0`),
+   audience, verloopdatum en de scope `Teambeheer.Beheren` (`src/lib/entratoken.js`).
+3. De Function controleert via Graph (`checkMemberGroups`) of de gebruiker lid is van de groep
+   `INFORMATIEBEHEERDERS_GROEP_ID`. Geen lid: `403`.
+
+Het token van Power Pages zelf (`/_services/auth/token`) gebruiken we niet: daarvoor is een eigen, door een CA
+ondertekend certificaat op de site nodig (foutmelding `PortalSTS0018`).
 
 **Logboek.** Elke wijziging komt in Dataverse-tabel `zs_teambeheerlog` (wie, wat, welk team). In het auditlog van Entra
 staat alleen de Function als uitvoerder. Het logboek staat per team in het portaal.
@@ -315,7 +319,13 @@ verandert niet mee.
 1. `./scripts/graph-rechten.sh <function-app> <resourcegroep>` opnieuw draaien (kent de nieuwe rechten toe).
 2. Dataverse: `node dataverse/setup-dataverse.mjs --solution TeamsAanvragen` (maakt `zs_teambeheerlog`), en de
    beveiligingsrol van de Function uitbreiden zoals in stap 4 hierboven.
-3. App-instellingen `POWERPAGES_SITE_URL` en `POWERPAGES_CLIENT_ID` zetten.
+3. App-registratie maken en app-instellingen zetten:
+   ```bash
+   ./scripts/teambeheer-app.sh <function-app> <resourcegroep> https://falcotademo.powerappsportals.com
+   ```
+   Het script maakt of werkt *Teams Aanvragen - Teambeheer* bij (scope `Teambeheer.Beheren`, SPA-redirect-URI,
+   beheerderstoestemming) en zet `TEAMBEHEER_CLIENT_ID` en `ENTRA_TENANT_ID`. Zet de getoonde appId als
+   `VITE_TEAMBEHEER_CLIENT_ID` in `.env.production`. Controleer dat `INFORMATIEBEHEERDERS_GROEP_ID` is gezet.
 4. **CORS** op de Function App: alleen het adres van de site toestaan:
    ```bash
    az functionapp cors add -n <function-app> -g <resourcegroep> --allowed-origins https://falcotademo.powerappsportals.com

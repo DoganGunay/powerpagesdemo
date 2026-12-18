@@ -7,6 +7,6 @@ interface ImportMetaEnv {
   readonly VITE_GEBRUIKERS_API_CLIENT_ID?: string
   /** Basis-URL van de Function App met de teambeheer-endpoints, zonder /api. Zie .env.production. */
   readonly VITE_TEAMBEHEER_API_URL?: string
-  /** Client-id voor het Power Pages-token van teambeheer (ImplicitGrantFlow/RegisteredClientId). */
+  /** AppId van de Entra-app-registratie Teams Aanvragen - Teambeheer (MSAL-scope Teambeheer.Beheren). */
   readonly VITE_TEAMBEHEER_CLIENT_ID?: string
 }

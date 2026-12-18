@@ -12,11 +12,11 @@
 //   GET    /api/beheer/teams/{id}/siteadres?bron=<oud adres>   status van de hernoemtaak
 //   GET    /api/beheer/teams/{id}/logboek
 //
-// Beveiliging: geen functiesleutel (die zou in de browser staan), maar het ID-token van de Power Pages-site plus een
-// controle in Dataverse op de webrol Informatiebeheerder (zie lib/portaaltoken.js). CORS staat op de Function App
+// Beveiliging: geen functiesleutel (die zou in de browser staan), maar een Entra ID-toegangstoken (MSAL) plus een
+// controle op lidmaatschap van de Entra-groep Informatiebeheerders (zie lib/entratoken.js). CORS staat op de Function App
 // alleen open voor het adres van de site.
 import { app } from '@azure/functions'
-import { controleerInformatiebeheerder, GeenToegang } from '../lib/portaaltoken.js'
+import { controleerInformatiebeheerder, GeenToegang } from '../lib/entratoken.js'
 import { InvoerFout } from '../lib/aanvraag.js'
 import { GraphFout } from '../lib/graph.js'
 import * as beheer from '../lib/teambeheer.js'

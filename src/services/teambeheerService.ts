@@ -1,9 +1,12 @@
 // Teambeheer voor informatiebeheerders: alle Teams-teams bekijken en beheren zonder eigenaar te zijn.
 //
-// In Power Pages praat de SPA met de Azure Function (teams-proces, /api/beheer/...). Die controleert het ID-token van
-// de site (/_services/auth/token) en de webrol Informatiebeheerder, en doet de wijziging met haar eigen identiteit
-// via Microsoft Graph. Lokaal (npm run dev) werkt het scherm met verzonnen teams.
-import { isPowerPages } from './auth'
+// In Power Pages praat de SPA met de Azure Function (teams-proces, /api/beheer/...). De SPA vraagt met MSAL stil een
+// Entra ID-toegangstoken (de gebruiker is al via Entra aangemeld); de Function controleert dat token en het lidmaatschap
+// van de Entra-groep Informatiebeheerders, en doet de wijziging met haar eigen identiteit via Microsoft Graph.
+// Lokaal (npm run dev) werkt het scherm met verzonnen teams.
+import type { PublicClientApplication } from '@azure/msal-browser'
+import { getCurrentUser, isPowerPages } from './auth'
+import { TEAMBEHEER_AUTH_PAD } from './teambeheerAuth'
 
 export type Privacy = 'prive' | 'openbaar'
 export type LidRol = 'eigenaar' | 'lid' | 'gast'
@@ -101,30 +104,62 @@ export const siteNaam = (tekst: string): string =>
 
 const API = (import.meta.env.VITE_TEAMBEHEER_API_URL ?? '').replace(/\/$/, '')
 const CLIENT_ID = import.meta.env.VITE_TEAMBEHEER_CLIENT_ID ?? ''
+// MSAL wordt pas geladen als een informatiebeheerder Teambeheer opent, zodat het niet in de hoofdbundel zit.
+const laadMsal = () => import('@azure/msal-browser')
+const SCOPES = [`api://${CLIENT_ID}/Teambeheer.Beheren`]
+const REDIRECT_KEY = 'teambeheer-msal-redirect'
 
-let token: { waarde: string; tot: number } | null = null
+let msal: Promise<PublicClientApplication> | null = null
+const haalMsal = () => {
+  msal ??= (async () => {
+    const tenant = window.Microsoft?.Dynamic365?.Portal?.tenant
+    if (!tenant) throw new Error('Tenant van de site onbekend; meld je opnieuw aan.')
+    const { PublicClientApplication } = await laadMsal()
+    const app = new PublicClientApplication({
+      auth: { clientId: CLIENT_ID, authority: `https://login.microsoftonline.com/${tenant}`, redirectUri: `${window.location.origin}${TEAMBEHEER_AUTH_PAD}` },
+      cache: { cacheLocation: 'sessionStorage' },
+    })
+    await app.initialize()
+    const terug = await app.handleRedirectPromise()
+    if (terug?.account) app.setActiveAccount(terug.account)
+    return app
+  })()
+  return msal
+}
 
-const haalToken = async (): Promise<string> => {
-  if (token && token.tot > Date.now()) return token.waarde
-  const res = await fetch(`/_services/auth/token?client_id=${encodeURIComponent(CLIENT_ID)}`, { method: 'POST', credentials: 'same-origin' })
-  const tekst = (await res.text()).trim()
-  if (!res.ok || tekst.startsWith('{') || tekst.startsWith('<')) throw new Error('Kon geen toegangstoken ophalen bij de site. Meld je opnieuw aan.')
-  const geldig = Number(res.headers.get('expires_in')) || 900
-  token = { waarde: tekst, tot: Date.now() + Math.max(60, geldig - 60) * 1000 }
-  return tekst
+const haalToken = async (vernieuw = false): Promise<string> => {
+  const app = await haalMsal()
+  const user = getCurrentUser()
+  const loginHint = user?.email || user?.userName
+  const account = app.getActiveAccount() ?? app.getAllAccounts()[0]
+  try {
+    const r = account
+      ? await app.acquireTokenSilent({ scopes: SCOPES, account, forceRefresh: vernieuw })
+      : await app.ssoSilent({ scopes: SCOPES, loginHint })
+    app.setActiveAccount(r.account)
+    sessionStorage.removeItem(REDIRECT_KEY)
+    return r.accessToken
+  } catch (e) {
+    // Stil lukt niet (bijv. geblokkeerde cookies van derden of nog geen toestemming): één keer volledig doorsturen.
+    const { BrowserAuthError, InteractionRequiredAuthError } = await laadMsal()
+    const interactie = e instanceof InteractionRequiredAuthError || e instanceof BrowserAuthError
+    if (interactie && !sessionStorage.getItem(REDIRECT_KEY)) {
+      sessionStorage.setItem(REDIRECT_KEY, '1')
+      await app.acquireTokenRedirect({ scopes: SCOPES, loginHint, redirectStartPage: window.location.href })
+      return new Promise<string>(() => {}) // de pagina wordt verlaten
+    }
+    throw new Error(`Aanmelden voor Teambeheer mislukt: ${(e as Error).message}`)
+  }
 }
 
 const api = async <T>(methode: string, pad: string, body?: unknown, poging = 1): Promise<T> => {
   if (!API || !CLIENT_ID) throw new Error('Teambeheer is niet ingesteld (VITE_TEAMBEHEER_API_URL / VITE_TEAMBEHEER_CLIENT_ID).')
   const res = await fetch(`${API}/api/beheer/${pad}`, {
     method: methode,
-    headers: { Authorization: `Bearer ${await haalToken()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { Authorization: `Bearer ${await haalToken(poging > 1)}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   })
-  if (res.status === 401 && poging === 1) {
-    token = null
-    return api<T>(methode, pad, body, 2)
-  }
+  if (res.status === 401 && poging === 1) return api<T>(methode, pad, body, 2)
   const json = await res.json().catch(() => ({}))
   if (!res.ok) {
     if (res.status === 403) throw new Error('Alleen informatiebeheerders kunnen teams beheren.')
