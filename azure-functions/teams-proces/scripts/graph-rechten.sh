@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Geeft de managed identity van de Function App de Microsoft Graph-applicatierechten die nodig zijn
-# om teams aan te maken en eigenaren toe te voegen. Draai dit in Azure Cloud Shell of met `az login`
+# om teams aan te maken, eigenaren toe te voegen en teams te archiveren. Draai dit in Azure Cloud Shell of met `az login`
 # als Privileged Role Administrator of Global Administrator (app-rollen toekennen vraagt admin consent).
 #
 #   ./graph-rechten.sh <function-app-naam> <resourcegroep>
@@ -17,6 +17,7 @@ RECHTEN=(
   ChannelMember.ReadWrite.All # eigenaren toevoegen aan privékanalen
   Group.Read.All              # bestaand team zoeken, leden van de informatiebeheerdersgroep
   User.Read.All               # eigenaren opzoeken op UPN of object-ID
+  TeamSettings.ReadWrite.All  # team archiveren (POST /teams/{id}/archive)
 )
 
 az functionapp identity assign -n "$APP" -g "$RG" >/dev/null

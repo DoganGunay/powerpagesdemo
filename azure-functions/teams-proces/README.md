@@ -1,7 +1,8 @@
-# Achtergrondproces: team aanmaken en vrijgeven
+# Achtergrondproces: team aanmaken, vrijgeven en archiveren
 
 Azure Function (Node.js, Durable Functions) die via Microsoft Graph het Teams-team maakt voor een goedgekeurde
-aanvraag uit Dataverse-tabel `zs_teamsaanvraag`, en bij vrijgeven de eigenaren toegang geeft. Een Logic App
+aanvraag uit Dataverse-tabel `zs_teamsaanvraag`, bij vrijgeven de eigenaren toegang geeft en een team archiveert
+als een eigenaar daarom vraagt en een informatiebeheerder dat goedkeurt. Een Logic App
 reageert op de statuswijziging in Dataverse, roept de Function aan en schrijft het resultaat terug.
 
 ```
@@ -15,6 +16,12 @@ informatiebeheerder controleert het team in Teams
 status → Vrijgeven    ──►  zs_status = 100000006  ──►  POST /api/teams-vrijgeven ──►  eigenaren uit de aanvraag
                                                                                        → team + alle privékanalen
                            zs_status = Vrijgegeven ◄──  rij bijwerken             ◄──  { gelukt, toegevoegd[] }
+                           zs_teameigenaar-rijen   ◄────────────────────────────────── eigenaren vastleggen (Mijn teams)
+eigenaar: Mijn teams →     zs_teameigenaar:        ──►  la-teams-archiefverzoek:
+"Archiveren aanvragen"     reden + datum                status → Archivering aangevraagd (alleen vanuit Vrijgegeven)
+IB'er keurt goed:     ──►  zs_status = 100000008  ──►  POST /api/teams-archiveren ──►  POST /teams/{id}/archive
+status → Archiveren        zs_status = Gearchiveerd ◄── rij bijwerken             ◄──  { gelukt }
+(of afwijzen: terug naar Vrijgegeven)
 ```
 
 ## Wat de Function doet
@@ -38,6 +45,24 @@ status → Vrijgeven    ──►  zs_status = 100000006  ──►  POST /api/t
 1. Zoekt de eigenaren uit `zs_eigenaren` op in Entra ID (op object-ID, anders op UPN).
 2. Voegt ze toe als eigenaar van het team en van alle privékanalen. Is iemand al gewoon lid, dan wordt de rol
    omgezet naar eigenaar.
+
+3. Legt de eigenaren uit de aanvraag plus de verantwoordelijke vast in de koppeltabel `zs_teameigenaar`, gekoppeld
+   aan hun contactpersoon in Power Pages. Daarmee zien ze het team in het portaal onder **Mijn teams**. Lukt dat niet,
+   dan is dat een aandachtspunt; de timer hieronder probeert het opnieuw.
+
+**`POST /api/teams-archiveren`** (status *Archiveren* `100000008`, `zs_teamid` gevuld)
+
+1. Controleert of het team al gearchiveerd is (`isArchived`); zo ja, dan is het meteen klaar.
+2. Archiveert het team met `POST /teams/{id}/archive` en wacht op de `teamsAsyncOperation` (elke 30 s, max. 15 min).
+   Leden kunnen daarna alles nog lezen, maar niets meer plaatsen of wijzigen. De SharePoint-site alleen-lezen maken
+   (`shouldSetSpoSiteReadOnlyForMembers`) ondersteunt Graph niet met applicatierechten; dat gebeurt dus niet.
+
+**Timer `teameigenaren-bijwerken`** (elke 5 minuten)
+
+Een contactpersoon ontstaat pas als iemand zich voor het eerst aanmeldt in het portaal. De timer loopt alle teams
+langs (status Vrijgegeven, Archivering aangevraagd, Archiveren, Gearchiveerd), maakt ontbrekende rijen in
+`zs_teameigenaar` en koppelt de contactpersoon zodra die bestaat (op `emailaddress1` = UPN). Teams die vóór deze
+functie zijn vrijgegeven, worden zo ook aangevuld.
 
 **Herhaalbaar.** Elke aanvraag krijgt per stap één orchestratie (`teams-aanmaken-<aanvraag-id>`). Wordt dezelfde
 aanvraag nog eens gestuurd terwijl hij loopt of al gelukt is, dan krijg je die terug in plaats van een tweede team.
@@ -99,13 +124,18 @@ en komt als aandachtspunt in de notitie. Zonder één gevonden informatiebeheerd
    ./scripts/graph-rechten.sh <function-app-naam> <resourcegroep>
    ```
    Kent toe: `Team.Create`, `Team.ReadBasic.All`, `TeamMember.ReadWrite.All`, `Channel.Create`,
-   `Channel.ReadBasic.All`, `ChannelMember.ReadWrite.All`, `Group.Read.All`, `User.Read.All`.
+   `Channel.ReadBasic.All`, `ChannelMember.ReadWrite.All`, `Group.Read.All`, `User.Read.All` en
+   `TeamSettings.ReadWrite.All` (archiveren). Het script slaat rechten over die al zijn toegekend.
 4. **Toegang tot Dataverse** voor de managed identity, om de webrol te lezen:
    - Power Platform-beheercentrum → omgeving → *Instellingen* → *Gebruikers en machtigingen* → **Toepassingsgebruikers**
      → *Nieuwe app-gebruiker* → kies de managed identity van de Function App (zoek op de naam van de Function App of
      op de *Application (client) ID* uit Entra ID → *Enterprise applications*).
    - Geef een beveiligingsrol met **Lezen** op *Contactpersoon* en *Power Pages-onderdeel* (`powerpagecomponent`),
      organisatiebreed. Een eigen rol "Teams-proces lezen" is netter dan *Systeembeheerder*.
+   - Voor Mijn teams en archiveren daarnaast, organisatiebreed: **Lezen**, **Toevoegen aan** (*Append To*) op
+     *Teams-aanvraag* (`zs_teamsaanvraag`); **Maken**, **Lezen**, **Schrijven**, **Toevoegen** (*Append*) op
+     *Teameigenaar* (`zs_teameigenaar`); **Toevoegen aan** op *Contactpersoon*. De Function schrijft alleen in
+     `zs_teameigenaar`; de status van aanvragen blijft de Logic App zetten.
    - Controleer de relatie (in PPDemo2 op 2026-12-14 gecontroleerd: werkt). Deze query moet de contactpersonen
      met de webrol teruggeven:
      ```
@@ -131,6 +161,12 @@ De eerste keer maakt het script de Dataverse-verbinding aan en stopt. Autoriseer
 (*API connection* → *Edit API connection* → **Authorize** → **Save**) en draai het script opnieuw. De functiesleutel
 gaat als beveiligde parameter mee en staat niet in de repo.
 
+Het script rolt ook **`la-teams-archiefverzoek`** uit (`logic-app/archiefverzoek.json`), met dezelfde verbinding.
+Die reageert als een eigenaar in het portaal archivering aanvraagt (`zs_teameigenaar.zs_archiveringaangevraagdop`
+gewijzigd), leest de aanvraag en zet die, alleen als hij op *Vrijgegeven* staat, op **Archivering aangevraagd**
+(`100000007`) met de reden en de naam van de eigenaar. Een eigenaar kan in het portaal zelf geen status zetten.
+De verbinding heeft daarvoor ook **Lezen** op *Teameigenaar* nodig.
+
 Hieronder staat dezelfde opbouw als stappen in de designer.
 
 Eén Logic App (Consumption of Standard) met een Dataverse-verbinding. De verbinding moet de rij mogen bijwerken;
@@ -141,10 +177,10 @@ gebruik bij voorkeur een service principal (application user in de omgeving) in 
    - Table name: **Teams-aanvragen** (`zs_teamsaanvraag`)
    - Scope: **Organization**
    - Select columns: `zs_status`
-   - Filter rows: `zs_status eq 100000002 or zs_status eq 100000006`
+   - Filter rows: `zs_status eq 100000002 or zs_status eq 100000006 or zs_status eq 100000008`
 
-   Doordat de trigger alleen op `zs_status` reageert en alleen op Goedgekeurd en Vrijgeven, start het bijwerken
-   naar *Aangemaakt* of *Vrijgegeven* of van de notitie de Logic App niet opnieuw.
+   Doordat de trigger alleen op `zs_status` reageert en alleen op Goedgekeurd, Vrijgeven en Archiveren, start het
+   bijwerken naar *Aangemaakt*, *Vrijgegeven* of *Gearchiveerd* of van de notitie de Logic App niet opnieuw.
 
 2. **Switch** op `@triggerBody()?['zs_status']`.
 
@@ -178,6 +214,11 @@ gebruik bij voorkeur een service principal (application user in de omgeving) in 
    - Gelukt → *Update a row*: status **Vrijgegeven** (`100000004`) en de notitie bijwerken met
      `@body('Team_vrijgeven')?['output']?['samenvatting']`. Mislukt → alleen de notitie; de status blijft *Vrijgeven*.
 
+5. **Case `100000008` (Archiveren)**
+   - *HTTP* `Team_archiveren` op dezelfde manier naar `/api/teams-archiveren`.
+   - Gelukt → *Update a row*: status **Gearchiveerd** (`100000009`) en de notitie. Mislukt → alleen de notitie; de
+     status blijft *Archiveren*.
+
 **Notitie** (voegt de uitkomst toe aan wat de informatiebeheerder al had geschreven):
 
 ```
@@ -197,5 +238,6 @@ Zet ook een *Configure run after* op *has failed / has timed out* achter de HTTP
 npm test
 ```
 
-De tests bootsen Graph na en lopen beide orchestraties stap voor stap door (invoercontrole, kanaalnamen,
-idempotentie, privékanalen, foutafhandeling). Ze raken geen tenant.
+De tests bootsen Graph en Dataverse na en lopen de orchestraties voor aanmaken, vrijgeven en archiveren stap voor
+stap door (invoercontrole, kanaalnamen, idempotentie, privékanalen, eigenaren vastleggen, foutafhandeling). Ze raken
+geen tenant.

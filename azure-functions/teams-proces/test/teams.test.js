@@ -1,10 +1,11 @@
 // node --test test/  (geen Azure of Graph nodig: Graph wordt nagebootst)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { leesAanvraag, kanaalNaam, teamBeschrijving, InvoerFout, leesPersonenLijst, STATUS_VRIJGEVEN } from '../src/lib/aanvraag.js'
+import { leesAanvraag, kanaalNaam, teamBeschrijving, InvoerFout, leesPersonenLijst, STATUS_VRIJGEVEN, STATUS_ARCHIVEREN, teamEigenaren } from '../src/lib/aanvraag.js'
+import { registreerEigenaren } from '../src/lib/dataverse.js'
 import { deps } from '../src/lib/graph.js'
 import * as stappen from '../src/lib/stappen.js'
-import { maakAanmaakOrchestratie, maakVrijgeefOrchestratie, ACTIVITEITEN, MAX_CONTROLES } from '../src/lib/orchestratie.js'
+import { maakAanmaakOrchestratie, maakVrijgeefOrchestratie, maakArchiveerOrchestratie, ACTIVITEITEN, MAX_CONTROLES } from '../src/lib/orchestratie.js'
 
 const ID = '11111111-2222-3333-4444-555555555555'
 const E1 = 'aaaaaaaa-0000-0000-0000-000000000001'
@@ -218,10 +219,12 @@ test('vrijgeven: eigenaren naar team en alle privékanalen', () => {
     voegEigenaarToe: ({ eigenaar }) => { if (eigenaar.entraId === E2) throw new Error('Graph 400'); return true },
     haalKanalenOp: () => [{ id: 'K0', naam: 'General', prive: false }, { id: 'K1', naam: 'Directie', prive: true }],
     voegKanaalEigenaarToe: () => true,
+    registreerTeamEigenaren: () => ({ aangemaakt: 2, gekoppeld: 0, zonderContact: 1 }),
     teamGegevens: () => ({ teamId: 'x', teamUrl: 'u' }),
   })
   assert.equal(uitvoer.gelukt, true)
   assert.deepEqual(uitvoer.toegevoegd, ['Anna'])
+  assert.equal(aanroepen.find((a) => a.kort === 'registreerTeamEigenaren').arg, ID)
   assert.deepEqual(aanroepen.filter((a) => a.kort === 'voegKanaalEigenaarToe').map((a) => [a.arg.kanaalId, a.arg.eigenaar.entraId]), [['K1', E1]])
   assert.deepEqual(uitvoer.waarschuwingen, ['Eigenaar Bram niet toegevoegd: Graph 400'])
 })
@@ -349,4 +352,97 @@ test('aanmaken: oud resultaat (lijst) van bepaalInformatiebeheerders werkt nog b
     teamGegevens: () => ({ teamId: 'T1', teamUrl: 'u' }),
   })
   assert.equal(uitvoer.gelukt, true)
+})
+
+test('vrijgeven: eigenaren vastleggen voor Mijn teams mag mislukken', () => {
+  const { uitvoer } = draai(maakVrijgeefOrchestratie, leesAanvraag(vrijRij(), { status: STATUS_VRIJGEVEN, teamVerplicht: true }), {
+    bepaalEigenaren: () => eigenaren,
+    voegEigenaarToe: () => true,
+    haalKanalenOp: () => [],
+    registreerTeamEigenaren: () => { throw new Error("Activity function 'teams-registreerTeamEigenaren' failed: Dataverse 403") },
+    teamGegevens: () => ({ teamId: 'x', teamUrl: 'u' }),
+  })
+  assert.equal(uitvoer.gelukt, true)
+  assert.match(uitvoer.waarschuwingen[0], /Mijn teams.*Dataverse 403/)
+})
+
+// --- Archiveren ---
+const TEAM = 'cccccccc-0000-0000-0000-000000000001'
+const archiefRij = (extra = {}) => rij({ zs_status: STATUS_ARCHIVEREN, zs_teamid: TEAM, ...extra })
+const ARCHIEF_OPTIES = { status: STATUS_ARCHIVEREN, teamVerplicht: true, eigenarenVerplicht: false }
+
+test('archiveren vereist status Archiveren en een team-id, maar geen eigenaren', () => {
+  assert.equal(leesAanvraag(archiefRij({ zs_eigenaren: '[]' }), ARCHIEF_OPTIES).teamId, TEAM)
+  assert.throws(() => leesAanvraag(archiefRij({ zs_teamid: null }), ARCHIEF_OPTIES), /zs_teamid/)
+  assert.throws(() => leesAanvraag(vrijRij(), ARCHIEF_OPTIES), InvoerFout)
+})
+
+test('archiveerTeam start de archivering, of meldt dat het team al gearchiveerd is', async () => {
+  const aanroepen = nepGraph([
+    ['GET', new RegExp(`^/teams/${TEAM}\\?`), () => [200, { id: TEAM, isArchived: false }]],
+    ['POST', new RegExp(`^/teams/${TEAM}/archive$`), () => [202, undefined, { Location: `/teams('${TEAM}')/operations('O2')` }]],
+  ])
+  assert.deepEqual(await stappen.archiveerTeam(TEAM), { operatie: `https://graph.microsoft.com/v1.0/teams('${TEAM}')/operations('O2')` })
+  assert.equal(aanroepen.find((a) => a.methode === 'POST').body, undefined, 'geen SharePoint-optie: niet toegestaan met applicatierechten')
+  nepGraph([['GET', /^\/teams\//, () => [200, { id: TEAM, isArchived: true }]]])
+  assert.deepEqual(await stappen.archiveerTeam(TEAM), { gearchiveerd: true })
+})
+
+test('archiveren: wacht op de operatie en meldt het resultaat', () => {
+  let controles = 0
+  const ok = draai(maakArchiveerOrchestratie, leesAanvraag(archiefRij(), ARCHIEF_OPTIES), {
+    archiveerTeam: () => ({ operatie: 'op' }),
+    controleerOperatie: () => (++controles < 2 ? { status: 'inProgress' } : { status: 'succeeded' }),
+  })
+  assert.deepEqual(ok.namen, ['archiveerTeam', 'timer', 'controleerOperatie', 'timer', 'controleerOperatie'])
+  assert.equal(ok.uitvoer.gelukt, true)
+  assert.equal(ok.uitvoer.teamId, TEAM)
+
+  const al = draai(maakArchiveerOrchestratie, leesAanvraag(archiefRij(), ARCHIEF_OPTIES), { archiveerTeam: () => ({ gearchiveerd: true }) })
+  assert.deepEqual(al.namen, ['archiveerTeam'])
+  assert.equal(al.uitvoer.gelukt, true)
+
+  const mis = draai(maakArchiveerOrchestratie, leesAanvraag(archiefRij(), ARCHIEF_OPTIES), {
+    archiveerTeam: () => ({ operatie: 'op' }),
+    controleerOperatie: () => ({ status: 'failed', fout: 'Team has no owner' }),
+  })
+  assert.equal(mis.uitvoer.gelukt, false)
+  assert.match(mis.uitvoer.samenvatting, /Archiveren is mislukt: Teams meldt .*no owner/)
+})
+
+test('teamEigenaren: eigenaren plus verantwoordelijke, ontdubbeld op e-mail', () => {
+  const r = teamEigenaren(rij({ zs_verantwoordelijkenaam: 'Bram B.', zs_verantwoordelijkeemail: 'bram@zaans.nl' }))
+  assert.deepEqual(r, [
+    { naam: 'Anna', email: 'anna@zaans.nl' },
+    { naam: 'Bram', email: 'bram@zaans.nl' },
+    { naam: 'Anna dubbel', email: 'x@zaans.nl' },
+  ])
+  assert.deepEqual(teamEigenaren(rij({ zs_eigenaren: '{kapot', zs_verantwoordelijkenaam: 'V', zs_verantwoordelijkeemail: 'V@zaans.nl' })), [
+    { naam: 'V', email: 'v@zaans.nl' },
+  ])
+})
+
+test('registreerEigenaren maakt ontbrekende rijen en koppelt contactpersonen', async () => {
+  process.env.DATAVERSE_URL = DV
+  const C1 = 'dddddddd-0000-0000-0000-000000000001'
+  const R2 = 'eeeeeeee-0000-0000-0000-000000000002'
+  const aanroepen = nepGraph([
+    ['GET', /zs_teameigenaars\?/, () => [200, { value: [
+      { zs_teameigenaarid: 'R1', zs_email: 'anna@zaans.nl', _zs_contact_value: C1 },
+      { zs_teameigenaarid: R2, zs_email: 'bram@zaans.nl', _zs_contact_value: null },
+    ] }]],
+    ['GET', /contacts\?.*emailaddress1 eq 'bram@zaans\.nl'/, () => [200, { value: [{ contactid: C1 }] }]],
+    ['GET', /contacts\?.*emailaddress1 eq 'x@zaans\.nl'/, () => [200, { value: [] }]],
+    ['PATCH', /zs_teameigenaars\(/, () => [204, undefined]],
+    ['POST', /zs_teameigenaars$/, () => [204, undefined]],
+  ])
+  const t = await registreerEigenaren(rij(), teamEigenaren)
+  assert.deepEqual(t, { aangemaakt: 1, gekoppeld: 1, zonderContact: 1 })
+  assert.ok(!aanroepen.some((a) => a.pad.includes("'anna@zaans.nl'")), 'al gekoppelde eigenaar niet opnieuw opzoeken')
+  const patch = aanroepen.find((a) => a.methode === 'PATCH')
+  assert.match(patch.pad, new RegExp(`zs_teameigenaars\\(${R2}\\)`))
+  assert.equal(patch.body['zs_Contact@odata.bind'], `/contacts(${C1})`)
+  const post = aanroepen.find((a) => a.methode === 'POST')
+  assert.deepEqual(post.body, { zs_naam: 'Anna dubbel', zs_email: 'x@zaans.nl', 'zs_Aanvraag@odata.bind': `/zs_teamsaanvraags(${ID})` })
+  delete process.env.DATAVERSE_URL
 })

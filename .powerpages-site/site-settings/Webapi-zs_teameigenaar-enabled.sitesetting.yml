@@ -1,0 +1,4 @@
+description: Web API voor teameigenaren (Mijn teams, archivering aanvragen)
+id: bd2f0eae-28c7-4c47-83db-832617bdf8e8
+name: Webapi/zs_teameigenaar/enabled
+value: true

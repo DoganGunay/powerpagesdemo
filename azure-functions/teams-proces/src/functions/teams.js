@@ -3,7 +3,11 @@
 //   POST /api/teams-aanmaken   status Goedgekeurd: team aanmaken met de informatiebeheerders als eigenaar,
 //                              plus de gevraagde kanalen. Daarna zet de Logic App de status op Aangemaakt.
 //   POST /api/teams-vrijgeven  status Vrijgeven: de eigenaren uit de aanvraag toevoegen aan het team
-//                              en aan alle privékanalen. Daarna zet de Logic App de status op Vrijgegeven.
+//                              en aan alle privékanalen, en ze vastleggen in zs_teameigenaar (Mijn teams).
+//                              Daarna zet de Logic App de status op Vrijgegeven.
+//   POST /api/teams-archiveren status Archiveren: het team archiveren. Daarna zet de Logic App Gearchiveerd.
+//   timer teameigenaren-bijwerken (elke 5 minuten): legt voor alle bestaande teams de eigenaren vast in
+//                              zs_teameigenaar en koppelt ze aan hun contactpersoon zodra die bestaat.
 //
 // De Logic App stuurt de Dataverse-rij als body. De Function antwoordt meteen met 202 en een
 // Location-header (Durable Functions). De HTTP-actie in de Logic App volgt die Location automatisch
@@ -14,9 +18,18 @@
 // identity en applicatierechten (zie README).
 import { app } from '@azure/functions'
 import * as df from 'durable-functions'
-import { leesAanvraag, InvoerFout, STATUS_GOEDGEKEURD, STATUS_VRIJGEVEN } from '../lib/aanvraag.js'
-import { maakAanmaakOrchestratie, maakVrijgeefOrchestratie, ACTIVITEITEN } from '../lib/orchestratie.js'
+import {
+  leesAanvraag,
+  InvoerFout,
+  STATUS_GOEDGEKEURD,
+  STATUS_VRIJGEVEN,
+  STATUS_ARCHIVEREN,
+  STATUSSEN_MET_EIGENAREN,
+  teamEigenaren,
+} from '../lib/aanvraag.js'
+import { maakAanmaakOrchestratie, maakVrijgeefOrchestratie, maakArchiveerOrchestratie, ACTIVITEITEN } from '../lib/orchestratie.js'
 import * as stappen from '../lib/stappen.js'
+import { haalAanvragenMetStatus, registreerEigenaren, instellingen } from '../lib/dataverse.js'
 
 // Tijdelijke fouten (429, 5xx, vertraging in replicatie na het aanmaken) opvangen:
 // 5 pogingen, beginnend na 15 s en steeds twee keer zo lang wachten (max. 2 min).
@@ -77,4 +90,29 @@ proces({
   orchestrator: 'teamsVrijgevenOrchestrator',
   maakOrchestratie: maakVrijgeefOrchestratie,
   opties: { status: STATUS_VRIJGEVEN, teamVerplicht: true },
+})
+
+proces({
+  naam: 'teams-archiveren',
+  orchestrator: 'teamsArchiverenOrchestrator',
+  maakOrchestratie: maakArchiveerOrchestratie,
+  opties: { status: STATUS_ARCHIVEREN, teamVerplicht: true, eigenarenVerplicht: false },
+})
+
+// Vangnet voor Mijn teams: een eigenaar die zich na het vrijgeven voor het eerst aanmeldt, krijgt pas dan een
+// contactpersoon. Deze timer koppelt hem alsnog, en vult ook teams aan die vóór deze functie zijn vrijgegeven.
+app.timer('teameigenaren-bijwerken', {
+  schedule: '0 */5 * * * *',
+  handler: async (_timer, context) => {
+    if (!instellingen().url) return
+    const aanvragen = await haalAanvragenMetStatus(STATUSSEN_MET_EIGENAREN)
+    for (const rij of aanvragen) {
+      try {
+        const t = await registreerEigenaren(rij, teamEigenaren)
+        if (t.aangemaakt || t.gekoppeld) context.log(`${rij.zs_nummer}: ${t.aangemaakt} eigenaren vastgelegd, ${t.gekoppeld} gekoppeld`)
+      } catch (e) {
+        context.warn(`${rij.zs_nummer}: eigenaren bijwerken mislukt: ${e.message}`)
+      }
+    }
+  },
 })

@@ -32,6 +32,12 @@
   --s-vrijgegeven-bg: #e5f4ea;
   --s-afgewezen: #b4232f;
   --s-afgewezen-bg: #fbe9ea;
+  --s-archiveringAangevraagd: #8a4b0f;
+  --s-archiveringAangevraagd-bg: #fbeee0;
+  --s-archiveren: #5a4f86;
+  --s-archiveren-bg: #efedf7;
+  --s-gearchiveerd: #56636f;
+  --s-gearchiveerd-bg: #eceff2;
 
   --radius: 12px;
   --radius-sm: 8px;
@@ -284,6 +290,8 @@ main { padding-block: 32px 64px; }
 .board-toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }
 .board-toolbar .input, .board-toolbar .select { width: auto; min-width: 180px; padding: 8px 10px; }
 .board { display: grid; grid-template-columns: repeat(5, minmax(220px, 1fr)) minmax(190px, 0.85fr); gap: 14px; overflow-x: auto; padding-bottom: 12px; align-items: start; }
+.board.archief { grid-template-columns: repeat(2, minmax(220px, 1fr)); max-width: 760px; }
+.board.archief .column { min-height: 180px; }
 .column { background: #eaeff3; border-radius: var(--radius); display: flex; flex-direction: column; min-height: 420px; transition: background .15s, box-shadow .15s; }
 .column.drop-target { background: color-mix(in srgb, var(--col) 12%, #eaeff3); box-shadow: 0 0 0 2px var(--col) inset; }
 .column.drop-blocked { opacity: 0.6; }
@@ -387,6 +395,7 @@ main { padding-block: 32px 64px; }
     margin-inline: -16px; padding-inline: 16px; scroll-padding-inline: 16px;
   }
   .column { scroll-snap-align: start; min-height: 200px; }
+  .board.archief { grid-template-columns: repeat(2, 84vw); max-width: none; }
 
   .toast { max-width: calc(100vw - 32px); bottom: 16px; }
 }

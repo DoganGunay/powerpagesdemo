@@ -8,6 +8,9 @@ export type StatusKey =
   | 'vrijgeven'
   | 'vrijgegeven'
   | 'afgewezen'
+  | 'archiveringAangevraagd'
+  | 'archiveren'
+  | 'gearchiveerd'
 
 /** Gebruiker uit de Dataverse-tabel User (systemuser). `email` bevat de UPN waarmee Graph de gebruiker vindt. */
 export interface Persoon {
@@ -41,6 +44,9 @@ export interface Aanvraag {
   status: StatusKey
   beoordelingsnotitie?: string
   teamUrl?: string
+  /** Reden die de eigenaar opgaf bij het aanvragen van archivering. */
+  archiveringsreden?: string
+  archiveringAangevraagdDoor?: string
   aanvragerNaam?: string
   aanvragerEmail?: string
   /** Informatiebeheerder die op Vrijgeven drukte, met het moment waarop. */
@@ -55,3 +61,12 @@ export type NieuweAanvraag = Pick<
   Aanvraag,
   'typeTeam' | 'naam' | 'omschrijving' | 'afdeling' | 'verantwoordelijke' | 'thema' | 'eigenaren' | 'kanalen'
 >
+
+/** Een team waarvan de aangemelde gebruiker eigenaar of verantwoordelijke is (koppeltabel zs_teameigenaar). */
+export interface MijnTeam {
+  /** zs_teameigenaarid: de koppeling van deze gebruiker met de aanvraag. */
+  koppelingId: string
+  aanvraag: Aanvraag
+  /** Wanneer deze gebruiker voor het laatst archivering aanvroeg. */
+  archiveringAangevraagdOp?: string
+}

@@ -1,0 +1,113 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "$connections": {
+      "type": "Object",
+      "defaultValue": {}
+    },
+    "dataverseUrl": {
+      "type": "String",
+      "defaultValue": ""
+    }
+  },
+  "triggers": {
+    "Archivering_aangevraagd": {
+      "type": "ApiConnectionWebhook",
+      "inputs": {
+        "host": {
+          "connection": {
+            "name": "@parameters('$connections')['commondataservice']['connectionId']"
+          }
+        },
+        "path": "/api/data/v9.1/callbackregistrations",
+        "headers": {
+          "Consistency": "Strong",
+          "catalog": "all",
+          "category": "all",
+          "organization": "@parameters('dataverseUrl')"
+        },
+        "body": {
+          "entityname": "zs_teameigenaar",
+          "message": 3,
+          "scope": 4,
+          "version": 1,
+          "filteringattributes": "zs_archiveringaangevraagdop",
+          "filterexpression": "zs_archiveringaangevraagdop ne null",
+          "url": "@{listCallbackUrl()}"
+        }
+      }
+    }
+  },
+  "actions": {
+    "Aanvraag_ophalen": {
+      "type": "ApiConnection",
+      "runAfter": {},
+      "inputs": {
+        "host": {
+          "connection": {
+            "name": "@parameters('$connections')['commondataservice']['connectionId']"
+          }
+        },
+        "method": "get",
+        "headers": {
+          "prefer": "return=representation,odata.include-annotations=*",
+          "accept": "application/json;odata.metadata=full",
+          "organization": "@parameters('dataverseUrl')"
+        },
+        "path": "/api/data/v9.1/@{encodeURIComponent(encodeURIComponent('zs_teamsaanvraags'))}(@{encodeURIComponent(encodeURIComponent(triggerBody()?['_zs_aanvraag_value']))})",
+        "queries": {
+          "$select": "zs_status,zs_beoordelingsnotitie"
+        }
+      }
+    },
+    "Team_is_vrijgegeven": {
+      "type": "If",
+      "runAfter": {
+        "Aanvraag_ophalen": [
+          "Succeeded"
+        ]
+      },
+      "expression": {
+        "and": [
+          {
+            "equals": [
+              "@body('Aanvraag_ophalen')?['zs_status']",
+              100000004
+            ]
+          }
+        ]
+      },
+      "actions": {
+        "Archivering_aanvragen": {
+          "type": "ApiConnection",
+          "runAfter": {},
+          "inputs": {
+            "host": {
+              "connection": {
+                "name": "@parameters('$connections')['commondataservice']['connectionId']"
+              }
+            },
+            "method": "patch",
+            "headers": {
+              "prefer": "return=representation,odata.include-annotations=*",
+              "accept": "application/json;odata.metadata=full",
+              "organization": "@parameters('dataverseUrl')"
+            },
+            "path": "/api/data/v9.1/@{encodeURIComponent(encodeURIComponent('zs_teamsaanvraags'))}(@{encodeURIComponent(encodeURIComponent(triggerBody()?['_zs_aanvraag_value']))})",
+            "body": {
+              "zs_status": 100000007,
+              "zs_archiveringsreden": "@{triggerBody()?['zs_archiveringsreden']}",
+              "zs_archiveringaangevraagddoor": "@{coalesce(triggerBody()?['zs_naam'], triggerBody()?['zs_email'])}",
+              "zs_beoordelingsnotitie": "@{concat(coalesce(body('Aanvraag_ophalen')?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(body('Aanvraag_ophalen')?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] Archivering aangevraagd door ', coalesce(triggerBody()?['zs_naam'], 'een eigenaar'), '.')}"
+            }
+          }
+        }
+      },
+      "else": {
+        "actions": {}
+      }
+    }
+  },
+  "outputs": {}
+}

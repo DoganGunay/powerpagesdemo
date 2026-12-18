@@ -59,22 +59,37 @@ export const STATUSSEN: StatusDef[] = [
   { key: 'vrijgeven', value: 100000006, label: 'Vrijgeven', uitleg: 'Het team is gecontroleerd. De eigenaren uit de aanvraag worden nu toegevoegd.' },
   { key: 'vrijgegeven', value: 100000004, label: 'Vrijgegeven', uitleg: 'De eigenaren hebben toegang en het team is klaar voor gebruik.', automatisch: true },
   { key: 'afgewezen', value: 100000005, label: 'Afgewezen', uitleg: 'De aanvraag is niet goedgekeurd. Zie de toelichting.' },
+  { key: 'archiveringAangevraagd', value: 100000007, label: 'Archivering aangevraagd', uitleg: 'Een eigenaar vraagt om het team te archiveren. Keur goed met Archiveren, of wijs af: dan gaat het terug naar Vrijgegeven.' },
+  { key: 'archiveren', value: 100000008, label: 'Archiveren', uitleg: 'Goedgekeurd. Het achtergrondproces archiveert het team.' },
+  { key: 'gearchiveerd', value: 100000009, label: 'Gearchiveerd', uitleg: 'Het team is gearchiveerd. Leden kunnen het nog lezen, maar er niets meer in plaatsen.', automatisch: true },
 ]
 
 /** Alle stappen van het proces, in volgorde (zonder Afgewezen). */
 export const PROCES_STAPPEN: StatusKey[] = ['nieuw', 'inBehandeling', 'goedgekeurd', 'aangemaakt', 'vrijgeven', 'vrijgegeven']
 
+/** Stappen van het archiveren, na Vrijgegeven. */
+export const ARCHIEF_STAPPEN: StatusKey[] = ['archiveringAangevraagd', 'archiveren', 'gearchiveerd']
+export const isArchiefStatus = (s: StatusKey) => ARCHIEF_STAPPEN.includes(s)
+
 /** Kolommen op het kanbanbord. Vrijgegeven aanvragen zijn klaar en staan in een eigen lijst. */
 export const BORD_KOLOMMEN: StatusKey[] = PROCES_STAPPEN.filter((s) => s !== 'vrijgegeven')
+/** Kolommen van het bord met archiveringsverzoeken. Gearchiveerde teams staan in de lijst met teams. */
+export const ARCHIEF_KOLOMMEN: StatusKey[] = ['archiveringAangevraagd', 'archiveren']
+
+/** Statussen waarin het team bestaat; de eigenaren zien het onder Mijn teams. */
+export const TEAM_STATUSSEN: StatusKey[] = ['vrijgegeven', ...ARCHIEF_STAPPEN]
 
 /** Statussen waarin het achtergrondproces bezig is; dan ververst de app vanzelf. */
-export const ACHTERGROND_BEZIG: StatusKey[] = ['goedgekeurd', 'vrijgeven']
+export const ACHTERGROND_BEZIG: StatusKey[] = ['goedgekeurd', 'vrijgeven', 'archiveren']
 
 /**
  * Toegestane statusovergangen. Een aanvraag schuift steeds één stap op en gaat nooit terug,
  * behalve van In behandeling terug naar Nieuwe aanvraag. Afwijzen kan alleen vanuit In behandeling.
  * Goedgekeurd → Aangemaakt en Vrijgeven → Vrijgegeven staan hier niet in: die stappen zet alleen het
  * achtergrondproces, zodra het team is aangemaakt of de eigenaren zijn toegevoegd.
+ * Archiveren: een eigenaar vraagt het aan in Mijn teams (Vrijgegeven → Archivering aangevraagd, gezet door het
+ * achtergrondproces). De informatiebeheerder keurt goed (Archiveren) of wijst af (terug naar Vrijgegeven).
+ * Archiveren → Gearchiveerd zet het achtergrondproces.
  */
 export const STATUS_OVERGANGEN: Record<StatusKey, StatusKey[]> = {
   nieuw: ['inBehandeling'],
@@ -84,7 +99,13 @@ export const STATUS_OVERGANGEN: Record<StatusKey, StatusKey[]> = {
   vrijgeven: [],
   vrijgegeven: [],
   afgewezen: [],
+  archiveringAangevraagd: ['archiveren', 'vrijgegeven'],
+  archiveren: [],
+  gearchiveerd: [],
 }
+
+/** Een archiveringsverzoek afwijzen: de informatiebeheerder zet het team terug op Vrijgegeven, met een toelichting. */
+export const isArchiefAfwijzing = (van: StatusKey, naar: StatusKey) => van === 'archiveringAangevraagd' && naar === 'vrijgegeven'
 
 export const magNaarStatus = (van: StatusKey, naar: StatusKey): boolean =>
   van === naar || STATUS_OVERGANGEN[van].includes(naar)

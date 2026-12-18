@@ -16,6 +16,8 @@ export const ACTIVITEITEN = {
   maakKanaal: 'teams-maakKanaal',
   voegKanaalEigenaarToe: 'teams-voegKanaalEigenaarToe',
   teamGegevens: 'teams-teamGegevens',
+  archiveerTeam: 'teams-archiveerTeam',
+  registreerTeamEigenaren: 'teams-registreerTeamEigenaren',
 }
 
 /** Graph vraagt om minstens 30 seconden tussen controles van een teamsAsyncOperation. */
@@ -162,6 +164,15 @@ export const maakVrijgeefOrchestratie = (retry) =>
 
       zet('Teamlink ophalen')
       const { teamUrl } = yield doe('teamGegevens', teamId)
+
+      // Na teamGegevens, zodat een lopende orchestratie van een eerdere versie bij replay dezelfde volgorde houdt.
+      zet('Eigenaren vastleggen voor het portaal')
+      try {
+        yield doe('registreerTeamEigenaren', aanvraag.aanvraagId)
+      } catch (e) {
+        // Niet fataal: de timer 'teameigenaren-bijwerken' probeert het elke 5 minuten opnieuw.
+        waarschuwingen.push(`Eigenaren nog niet vastgelegd voor Mijn teams (volgt automatisch): ${foutTekst(e)}`)
+      }
       zet('Klaar')
       return {
         gelukt: true,
@@ -175,5 +186,40 @@ export const maakVrijgeefOrchestratie = (retry) =>
       const fout = foutTekst(e)
       zet('Mislukt')
       return { gelukt: false, teamId, toegevoegd: [], waarschuwingen, fout, samenvatting: samenvatting(`Vrijgeven is mislukt: ${fout}`, waarschuwingen) }
+    }
+  }
+
+/**
+ * Archiveren (status Archiveren, daarna zet de Logic App Gearchiveerd): het team wordt in Teams gearchiveerd.
+ * Uitvoer: { gelukt, teamId, waarschuwingen: string[], fout?, samenvatting }
+ */
+export const maakArchiveerOrchestratie = (retry) =>
+  function* teamsArchiveren(context) {
+    const aanvraag = context.df.getInput()
+    const { doe, zet } = hulp(context, retry)
+    const { teamId } = aanvraag
+    const waarschuwingen = []
+
+    try {
+      zet('Team archiveren')
+      const start = yield doe('archiveerTeam', teamId)
+      for (let poging = 1; !start.gearchiveerd; poging++) {
+        if (poging > MAX_CONTROLES) throw new Error('Het archiveren van het team duurt te lang (meer dan 15 minuten)')
+        yield context.df.createTimer(new Date(context.df.currentUtcDateTime.getTime() + WACHTTIJD_MS))
+        const stand = yield doe('controleerOperatie', start.operatie)
+        if (stand.status === 'succeeded') break
+        if (stand.status === 'failed') throw new Error(`Teams meldt dat het archiveren is mislukt: ${stand.fout ?? 'onbekende fout'}`)
+      }
+      zet('Klaar')
+      return {
+        gelukt: true,
+        teamId,
+        waarschuwingen,
+        samenvatting: samenvatting('Team gearchiveerd. Leden kunnen het nog lezen, maar er niets meer in plaatsen of wijzigen.', waarschuwingen),
+      }
+    } catch (e) {
+      const fout = foutTekst(e)
+      zet('Mislukt')
+      return { gelukt: false, teamId, waarschuwingen, fout, samenvatting: samenvatting(`Archiveren is mislukt: ${fout}`, waarschuwingen) }
     }
   }

@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { PersoonChip, PersoonKiezer, PersoonZoeker, zelfdePersoon } from '../components/PersoonZoeker'
 import { StatusBadge } from '../components/StatusBadge'
-import { ACHTERGROND_BEZIG, AFDELINGEN, PROCES_STAPPEN, THEMAS, TYPE_TEAM, isBewerkbaar, kiesbareStatussen, label, statusDef } from '../data/options'
+import { ACHTERGROND_BEZIG, AFDELINGEN, ARCHIEF_STAPPEN, PROCES_STAPPEN, TEAM_STATUSSEN, THEMAS, TYPE_TEAM, isArchiefAfwijzing, isArchiefStatus, isBewerkbaar, kiesbareStatussen, label, statusDef } from '../data/options'
 import { aanvraagService } from '../services/aanvraagService'
 import { getCurrentUser, isInformatiebeheerder } from '../services/auth'
 import { formatDatum, formatDatumTijd, useVerversTijdensAanmaken } from '../hooks'
@@ -11,11 +11,14 @@ import type { Aanvraag, StatusKey } from '../types'
 
 function Tijdlijn({ status }: { status: StatusKey }) {
   const afgewezen = status === 'afgewezen'
-  const huidig = PROCES_STAPPEN.indexOf(status)
+  // Na een archiveringsverzoek lopen de stappen door met het archiveren.
+  const stappen = isArchiefStatus(status) ? [...PROCES_STAPPEN, ...ARCHIEF_STAPPEN] : PROCES_STAPPEN
+  const huidig = stappen.indexOf(status)
+  const eindstap = (key: StatusKey) => key === 'vrijgegeven' || key === 'gearchiveerd'
   return (
     <ol className="timeline">
-      {PROCES_STAPPEN.map((key, i) => {
-        const cls = afgewezen ? (i === 0 ? 'done' : 'todo') : i < huidig || (i === huidig && key === 'vrijgegeven') ? 'done' : i === huidig ? 'current' : 'todo'
+      {stappen.map((key, i) => {
+        const cls = afgewezen ? (i === 0 ? 'done' : 'todo') : i < huidig || (i === huidig && eindstap(key)) ? 'done' : i === huidig ? 'current' : 'todo'
         return (
           <li key={key} className={cls}>
             <span className="tdot">{cls === 'done' && <Icon name="check" size={12} />}</span>
@@ -96,6 +99,10 @@ export default function AanvraagDetail() {
   const statusKeuzes = kiesbareStatussen(a.status)
   const set = <K extends keyof Aanvraag>(k: K, v: Aanvraag[K]) => setConcept({ ...concept, [k]: v })
   const gewijzigd = JSON.stringify(a) !== JSON.stringify(concept)
+  // Archivering afwijzen vraagt om een nieuwe, niet-lege toelichting die de eerdere notities niet wist.
+  const oudeNotitie = (a.beoordelingsnotitie ?? '').trim()
+  const nieuweNotitie = (concept.beoordelingsnotitie ?? '').trim()
+  const archiefToelichtingOk = nieuweNotitie !== '' && nieuweNotitie !== oudeNotitie && nieuweNotitie.startsWith(oudeNotitie)
 
   const opslaan = async () => {
     setBezig(true)
@@ -115,6 +122,8 @@ export default function AanvraagDetail() {
         tekst:
           status !== a.status && status === 'goedgekeurd' ? 'Goedgekeurd. Het achtergrondproces maakt het team nu aan.'
           : status !== a.status && status === 'vrijgeven' ? 'Het achtergrondproces voegt de eigenaren nu toe en zet daarna de status op Vrijgegeven.'
+          : status !== a.status && status === 'archiveren' ? 'Het achtergrondproces archiveert het team nu en zet daarna de status op Gearchiveerd.'
+          : isArchiefAfwijzing(a.status, status) ? 'Archivering afgewezen. Het team staat weer op Vrijgegeven.'
           : 'Wijzigingen opgeslagen.',
       })
     } catch (e) {
@@ -254,7 +263,10 @@ export default function AanvraagDetail() {
                   <textarea id="d-notitie" className="textarea" value={concept.beoordelingsnotitie ?? ''}
                     onChange={(e) => set('beoordelingsnotitie', e.target.value)} />
                 </div>
-                <button className="btn btn-primary" disabled={!gewijzigd || bezig || (bewerkbaar && !verantwoordelijke) || (concept.status === 'afgewezen' && !concept.beoordelingsnotitie?.trim())} onClick={opslaan}>
+                {isArchiefAfwijzing(a.status, concept.status) && !archiefToelichtingOk && (
+                  <span className="error small">Voeg aan de toelichting toe waarom het team niet wordt gearchiveerd. Laat de eerdere notities staan.</span>
+                )}
+                <button className="btn btn-primary" disabled={!gewijzigd || bezig || (bewerkbaar && !verantwoordelijke) || (concept.status === 'afgewezen' && !concept.beoordelingsnotitie?.trim()) || (isArchiefAfwijzing(a.status, concept.status) && !archiefToelichtingOk)} onClick={opslaan}>
                   {bezig && <span className="spinner" />} Opslaan
                 </button>
                 {gewijzigd && <button className="btn btn-ghost btn-sm" onClick={() => { setConcept(a); setVerantwoordelijke(a.verantwoordelijke) }}>Wijzigingen ongedaan maken</button>}
@@ -268,13 +280,14 @@ export default function AanvraagDetail() {
               <Tijdlijn status={a.status} />
               {a.status === 'goedgekeurd' && <span className="processing"><span className="spinner" /> Team wordt aangemaakt…</span>}
               {a.status === 'vrijgeven' && <span className="processing"><span className="spinner" /> Eigenaren worden toegevoegd…</span>}
+              {a.status === 'archiveren' && <span className="processing"><span className="spinner" /> Team wordt gearchiveerd…</span>}
               {a.vrijgegevenDoorNaam && (a.status === 'vrijgeven' || a.status === 'vrijgegeven') && (
                 <p className="muted small" style={{ margin: '8px 0 0' }}>
                   Vrijgegeven door <strong>{a.vrijgegevenDoorNaam}</strong>
                   {a.vrijgegevenOp && ` op ${formatDatumTijd(a.vrijgegevenOp)}`}
                 </p>
               )}
-              {a.teamUrl && (a.status === 'vrijgegeven' || (beheerder && (a.status === 'aangemaakt' || a.status === 'vrijgeven'))) && (
+              {a.teamUrl && (TEAM_STATUSSEN.includes(a.status) || (beheerder && (a.status === 'aangemaakt' || a.status === 'vrijgeven'))) && (
                 <a className="btn btn-teams" href={a.teamUrl} target="_blank" rel="noreferrer" style={{ marginTop: 8, width: '100%' }}>
                   <Icon name="teams" /> Openen in Teams
                 </a>
@@ -282,6 +295,15 @@ export default function AanvraagDetail() {
             </div>
           </div>
 
+          {a.archiveringsreden && isArchiefStatus(a.status) && (
+            <div className="alert alert-warn">
+              <Icon name="archive" />
+              <div>
+                <strong>Archivering aangevraagd{a.archiveringAangevraagdDoor ? ` door ${a.archiveringAangevraagdDoor}` : ''}</strong><br />
+                {a.archiveringsreden}
+              </div>
+            </div>
+          )}
           {!beheerder && a.beoordelingsnotitie && (
             <div className={`alert ${a.status === 'afgewezen' ? 'alert-error' : 'alert-info'}`}>
               <Icon name="info" />
