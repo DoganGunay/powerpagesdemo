@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# Rolt de Logic App uit (Consumption) met de Dataverse-verbinding en de definitie uit workflow.json.
+# Rolt de Logic Apps uit (Consumption) met de Dataverse-verbinding:
+#   <logic-app-naam> (standaard la-teams-aanvragen)  workflow.json: reageert op statuswijzigingen en roept de Function aan
+#   la-teams-archiefverzoek                         archiefverzoek.json: een eigenaar vraagt in het portaal archivering
+#                                                   aan; zet de aanvraag op Archivering aangevraagd
 #
 #   ./deploy.sh <resourcegroep> <function-app-naam> <dataverse-url> [logic-app-naam]
 #
@@ -28,14 +31,22 @@ KEY=$(az functionapp keys list -n "$FUNC" -g "$RG" --query functionKeys.default 
 HOST=$(az functionapp show -n "$FUNC" -g "$RG" --query defaultHostName -o tsv)
 [ -z "$HOST" ] && HOST="$FUNC.azurewebsites.net"
 
-python3 - "$DIR/workflow.json" "$LOC" "$API" "$CONN" "https://$HOST" "$KEY" "$DV" > "$DIR/.workflow-deploy.json" <<'PY'
+rol_uit() { # <definitie.json> <logic-app-naam>
+  python3 - "$DIR/$1" "$LOC" "$API" "$CONN" "https://$HOST" "$KEY" "$DV" > "$DIR/.workflow-deploy.json" <<'PY'
 import json, sys
 pad, loc, api, conn, url, key, dv = sys.argv[1:]
-print(json.dumps({"location": loc, "properties": {"state": "Enabled", "definition": json.load(open(pad)), "parameters": {
-  "$connections": {"value": {"commondataservice": {"connectionId": conn, "connectionName": "dataverse-teams-aanvragen", "id": api}}},
-  "functieUrl": {"value": url}, "functieSleutel": {"value": key}, "dataverseUrl": {"value": dv}}}}))
+definitie = json.load(open(pad))
+waarden = {"$connections": {"value": {"commondataservice": {"connectionId": conn, "connectionName": "dataverse-teams-aanvragen", "id": api}}},
+  "functieUrl": {"value": url}, "functieSleutel": {"value": key}, "dataverseUrl": {"value": dv}}
+# Alleen de parameters meegeven die de definitie kent.
+parameters = {k: v for k, v in waarden.items() if k in definitie.get("parameters", {})}
+print(json.dumps({"location": loc, "properties": {"state": "Enabled", "definition": definitie, "parameters": parameters}}))
 PY
-az rest --method PUT --uri "https://management.azure.com/subscriptions/$SUB/resourceGroups/$RG/providers/Microsoft.Logic/workflows/$LA?api-version=2019-05-01" \
-  --body "@$DIR/.workflow-deploy.json" --query "properties.state" -o tsv
-rm -f "$DIR/.workflow-deploy.json"
-echo "Logic App $LA uitgerold."
+  az rest --method PUT --uri "https://management.azure.com/subscriptions/$SUB/resourceGroups/$RG/providers/Microsoft.Logic/workflows/$2?api-version=2019-05-01" \
+    --body "@$DIR/.workflow-deploy.json" --query "properties.state" -o tsv
+  rm -f "$DIR/.workflow-deploy.json"
+  echo "Logic App $2 uitgerold."
+}
+
+rol_uit workflow.json "$LA"
+rol_uit archiefverzoek.json la-teams-archiefverzoek

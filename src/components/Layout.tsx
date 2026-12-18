@@ -41,7 +41,8 @@ function paginaTitel(pad: string): string {
   if (pad === '/aanvragen') return 'Mijn aanvragen'
   if (pad.startsWith('/aanvragen/')) return 'Aanvraag'
   if (pad === '/beheer') return 'Aanvragen beoordelen'
-  if (pad === '/vrijgegeven') return 'Vrijgegeven teams'
+  if (pad === '/vrijgegeven') return 'Teams'
+  if (pad === '/teams') return 'Mijn teams'
   return 'Start'
 }
 
@@ -70,6 +71,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             <NavLink to="/" end>Start</NavLink>
             {user && <NavLink to="/aanvragen/nieuw">Nieuwe aanvraag</NavLink>}
             {user && <NavLink to="/aanvragen" end>Mijn aanvragen</NavLink>}
+            {user && <NavLink to="/teams">Mijn teams</NavLink>}
             {beheerder && <NavLink to="/beheer">Beoordelen</NavLink>}
           </nav>
           <span className="spacer" />

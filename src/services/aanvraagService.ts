@@ -1,7 +1,7 @@
 // Toegang tot Teams-aanvragen. Binnen Power Pages gaat dit via de Web API naar Dataverse;
 // lokaal (npm run dev) draait een demo-opslag in localStorage met voorbeelddata.
-import type { Aanvraag, NieuweAanvraag, StatusKey } from '../types'
-import { STATUSSEN, isBewerkbaar, magNaarStatus, statusDef, statusFromValue } from '../data/options'
+import type { Aanvraag, MijnTeam, NieuweAanvraag, StatusKey } from '../types'
+import { STATUSSEN, TEAM_STATUSSEN, isBewerkbaar, magNaarStatus, statusDef, statusFromValue } from '../data/options'
 import { getCurrentUser, isPowerPages, displayName } from './auth'
 import { odataUrl, powerPagesFetch } from './powerPagesApi'
 import { DEMO_AANVRAGEN } from '../data/demoData'
@@ -43,6 +43,8 @@ const KOLOMMEN = [
   'zs_status',
   'zs_beoordelingsnotitie',
   'zs_teamurl',
+  'zs_archiveringsreden',
+  'zs_archiveringaangevraagddoor',
   'zs_aanvragernaam',
   'zs_aanvrageremail',
   'createdon',
@@ -78,6 +80,8 @@ const fromRow = (r: Row): Aanvraag => ({
   status: statusFromValue(r.zs_status as number),
   beoordelingsnotitie: (r.zs_beoordelingsnotitie as string) ?? undefined,
   teamUrl: (r.zs_teamurl as string) ?? undefined,
+  archiveringsreden: (r.zs_archiveringsreden as string) ?? undefined,
+  archiveringAangevraagdDoor: (r.zs_archiveringaangevraagddoor as string) ?? undefined,
   aanvragerNaam: (r.zs_aanvragernaam as string) ?? undefined,
   aanvragerEmail: (r.zs_aanvrageremail as string) ?? undefined,
   aangemaaktOp: r.createdon as string,
@@ -193,7 +197,7 @@ function controleerOvergang(van: StatusKey, naar: StatusKey) {
 
 // ── Demo-opslag (lokaal) ────────────────────────────────────────────────────
 
-const STORE_KEY = 'demo-aanvragen-v1'
+const STORE_KEY = 'demo-aanvragen-v2'
 
 const load = (): Aanvraag[] => {
   const raw = localStorage.getItem(STORE_KEY)
@@ -216,13 +220,17 @@ const slug = (naam: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '')
 
-/** Bootst de Logic App na: Goedgekeurd wordt na enkele seconden Aangemaakt, Vrijgeven wordt Vrijgegeven. */
+/**
+ * Bootst de Logic App na: Goedgekeurd wordt na enkele seconden Aangemaakt, Vrijgeven wordt Vrijgegeven en
+ * Archiveren wordt Gearchiveerd.
+ */
 const simuleerAchtergrondproces = (id: string) => {
   window.setTimeout(() => {
     const items = load()
     const item = items.find((a) => a.id === id)
-    if (!item || (item.status !== 'goedgekeurd' && item.status !== 'vrijgeven')) return
+    if (!item || !['goedgekeurd', 'vrijgeven', 'archiveren'].includes(item.status)) return
     if (item.status === 'vrijgeven') item.status = 'vrijgegeven'
+    else if (item.status === 'archiveren') item.status = 'gearchiveerd'
     else {
       item.status = 'aangemaakt'
       item.teamUrl = `https://teams.microsoft.com/l/team/demo-${slug(item.naam)}`
@@ -268,7 +276,7 @@ const demoService: AanvraagService = {
     if (!huidig) throw new Error('Aanvraag niet gevonden')
     controleerOvergang(huidig.status, status)
     await demoBewaar(id, { status, ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}) })
-    if (status === 'goedgekeurd' || status === 'vrijgeven') simuleerAchtergrondproces(id)
+    if (status === 'goedgekeurd' || status === 'vrijgeven' || status === 'archiveren') simuleerAchtergrondproces(id)
   },
   async bijwerken(id, velden) {
     const { status: _status, ...rest } = velden
@@ -291,3 +299,88 @@ async function demoBewaar(id: string, velden: Partial<Aanvraag>) {
 export const aanvraagService: AanvraagService = isPowerPages() ? dataverseService : demoService
 
 export const STATUS_VOLGORDE = STATUSSEN.map((s) => s.key)
+
+// ── Mijn teams: teams waarvan de gebruiker eigenaar of verantwoordelijke is ─────────────────────────────
+
+export interface TeamService {
+  mijnTeams(): Promise<MijnTeam[]>
+  /** Vraagt archivering aan. De informatiebeheerder keurt het daarna goed of af. */
+  archiveringAanvragen(team: MijnTeam, reden: string): Promise<void>
+}
+
+const EIGENAAR_SET = 'zs_teameigenaars'
+
+/**
+ * Een eigenaar ziet alleen zijn eigen rijen in zs_teameigenaar (tabelmachtiging op contactpersoon) en via die rijen
+ * de bijbehorende aanvragen (onderliggende machtiging, alleen lezen). Archivering aanvragen schrijft alleen de reden
+ * en het tijdstip in de eigen rij; het achtergrondproces zet daarna de status van de aanvraag.
+ */
+const dataverseTeamService: TeamService = {
+  async mijnTeams() {
+    const user = getCurrentUser()
+    const filters = [versFilter()]
+    if (user?.contactId) filters.push(`_zs_contact_value eq ${user.contactId}`)
+    const koppelingen = await powerPagesFetch<{ value: Row[] }>(
+      odataUrl(EIGENAAR_SET, {
+        $select: 'zs_teameigenaarid,_zs_aanvraag_value,zs_archiveringaangevraagdop',
+        $filter: filters.join(' and '),
+      }),
+    )
+    const rijen = (koppelingen?.value ?? []).filter((k) => k._zs_aanvraag_value)
+    if (!rijen.length) return []
+    const ids = [...new Set(rijen.map((k) => k._zs_aanvraag_value as string))]
+    const aanvragen: Aanvraag[] = []
+    // In porties, zodat de URL niet te lang wordt.
+    for (let i = 0; i < ids.length; i += 15) {
+      const deel = ids.slice(i, i + 15).map((id) => `zs_teamsaanvraagid eq ${id}`).join(' or ')
+      const res = await powerPagesFetch<{ value: Row[] }>(
+        odataUrl(ENTITY_SET, { $select: KOLOMMEN.join(','), $filter: `(${deel}) and ${versFilter()}` }),
+      )
+      aanvragen.push(...(res?.value ?? []).map(fromRow))
+    }
+    return rijen
+      .map((k) => ({
+        koppelingId: k.zs_teameigenaarid as string,
+        archiveringAangevraagdOp: (k.zs_archiveringaangevraagdop as string) ?? undefined,
+        aanvraag: aanvragen.find((a) => a.id === k._zs_aanvraag_value)!,
+      }))
+      .filter((t) => t.aanvraag && TEAM_STATUSSEN.includes(t.aanvraag.status))
+  },
+  async archiveringAanvragen(team, reden) {
+    if (team.aanvraag.status !== 'vrijgegeven')
+      throw new Error(`Dit team staat op "${statusDef(team.aanvraag.status).label}"; archivering aanvragen kan alleen bij een vrijgegeven team.`)
+    await powerPagesFetch(`/_api/${EIGENAAR_SET}(${team.koppelingId})`, {
+      method: 'PATCH',
+      body: JSON.stringify({ zs_archiveringsreden: reden, zs_archiveringaangevraagdop: new Date().toISOString() }),
+    })
+  },
+}
+
+const isEigenaarVan = (a: Aanvraag, email?: string) => {
+  const e = email?.toLowerCase()
+  return !!e && (a.eigenaren.some((p) => p.email?.toLowerCase() === e) || a.verantwoordelijke?.email?.toLowerCase() === e)
+}
+
+const demoTeamService: TeamService = {
+  async mijnTeams() {
+    await delay()
+    const user = getCurrentUser()
+    return load()
+      .filter((a) => TEAM_STATUSSEN.includes(a.status) && isEigenaarVan(a, user?.email))
+      .map((a) => ({ koppelingId: `demo-eigenaar-${a.id}`, aanvraag: a }))
+  },
+  async archiveringAanvragen(team, reden) {
+    const huidig = load().find((a) => a.id === team.aanvraag.id)
+    if (!huidig || huidig.status !== 'vrijgegeven') throw new Error('Archivering aanvragen kan alleen bij een vrijgegeven team.')
+    const user = getCurrentUser()
+    // Bootst la-teams-archiefverzoek na: die zet de aanvraag op Archivering aangevraagd.
+    await demoBewaar(huidig.id, {
+      status: 'archiveringAangevraagd',
+      archiveringsreden: reden,
+      archiveringAangevraagdDoor: user ? displayName(user) : undefined,
+    })
+    window.dispatchEvent(new CustomEvent('aanvragen-gewijzigd'))
+  },
+}
+
+export const teamService: TeamService = isPowerPages() ? dataverseTeamService : demoTeamService

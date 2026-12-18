@@ -1,0 +1,13 @@
+adx_entitypermission_webrole:
+- b9e78dc1-83ae-4fcb-8cb8-2fae55f37f35
+append: false
+appendto: false
+contactrelationship: zs_contact_teameigenaar_contact
+create: false
+delete: false
+entitylogicalname: zs_teameigenaar
+entityname: Teameigenaar - eigen
+id: 27730e03-9d6b-479a-bb14-4446417e0270
+read: true
+scope: 756150001
+write: true

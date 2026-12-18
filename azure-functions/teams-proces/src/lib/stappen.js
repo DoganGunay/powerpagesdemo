@@ -1,8 +1,8 @@
 // De losse stappen (activity functions) van het aanmaken van een team via Microsoft Graph.
 // Elke stap is los te herhalen: de orchestrator roept ze aan met een retrybeleid.
 import { graph, alles, eigenaarLid, odataTekst, GRAPH } from './graph.js'
-import { hoortBijAanvraag, teamBeschrijving, leesPersonenLijst } from './aanvraag.js'
-import { haalWebrolContacten } from './dataverse.js'
+import { hoortBijAanvraag, teamBeschrijving, leesPersonenLijst, teamEigenaren } from './aanvraag.js'
+import { haalWebrolContacten, haalAanvraag, registreerEigenaren } from './dataverse.js'
 
 const ZICHTBAARHEID = () => (process.env.TEAMS_ZICHTBAARHEID === 'public' ? 'public' : 'private')
 
@@ -174,3 +174,22 @@ export const teamGegevens = async (teamId) => {
   const { body } = await graph('GET', `/teams/${teamId}?$select=id,webUrl`)
   return { teamId, teamUrl: body?.webUrl ?? '' }
 }
+
+/**
+ * Start het archiveren van het team (POST /teams/{id}/archive). Graph antwoordt met 202 en een Location-header
+ * naar een teamsAsyncOperation. Is het team al gearchiveerd (herhaalde poging), dan komt dat meteen terug.
+ * De SharePoint-site alleen-lezen maken (shouldSetSpoSiteReadOnlyForMembers) kan Graph niet met applicatierechten.
+ * @returns {{ gearchiveerd?: true, operatie?: string }}
+ */
+export const archiveerTeam = async (teamId) => {
+  const { body } = await graph('GET', `/teams/${teamId}?$select=id,isArchived`)
+  if (body?.isArchived) return { gearchiveerd: true }
+  const { headers } = await graph('POST', `/teams/${teamId}/archive`)
+  const locatie = headers.get('location')
+  if (!locatie) throw new Error('Graph gaf geen Location-header terug bij het archiveren van het team')
+  return { operatie: locatie.startsWith('https://') ? locatie : `${GRAPH}${locatie.startsWith('/') ? '' : '/'}${locatie}` }
+}
+
+/** Legt de eigenaren van de aanvraag vast in zs_teameigenaar, zodat ze het team in het portaal zien. */
+export const registreerTeamEigenaren = async (aanvraagId) =>
+  registreerEigenaren(await haalAanvraag(aanvraagId), teamEigenaren)

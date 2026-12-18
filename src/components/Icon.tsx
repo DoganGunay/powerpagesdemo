@@ -22,6 +22,7 @@ const paths: Record<string, string> = {
   bolt: 'M13 3L5 14h6l-1 7 8-11h-6l1-7Z',
   hash: 'M5 9h14M5 15h14M10 4L8 20M16 4l-2 16',
   logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
+  archive: 'M3 5h18v4H3zM5 9v10h14V9M10 13h4',
 }
 
 export function Icon({ name, size = 18, className }: { name: keyof typeof paths | string; size?: number; className?: string }) {

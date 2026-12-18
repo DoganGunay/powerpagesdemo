@@ -6,6 +6,18 @@ export const STATUS_GOEDGEKEURD = 100000002
 export const STATUS_VRIJGEGEVEN = 100000004
 /** Door de informatiebeheerder gezet; het achtergrondproces voegt de eigenaren toe en zet daarna Vrijgegeven. */
 export const STATUS_VRIJGEVEN = 100000006
+/** Door het achtergrondproces gezet zodra een eigenaar in het portaal om archivering vraagt. */
+export const STATUS_ARCHIVERING_AANGEVRAAGD = 100000007
+/** Door de informatiebeheerder gezet; het achtergrondproces archiveert het team en zet daarna Gearchiveerd. */
+export const STATUS_ARCHIVEREN = 100000008
+export const STATUS_GEARCHIVEERD = 100000009
+/** Statussen waarin een team bestaat en de eigenaren het in het portaal onder Mijn teams zien. */
+export const STATUSSEN_MET_EIGENAREN = [
+  STATUS_VRIJGEGEVEN,
+  STATUS_ARCHIVERING_AANGEVRAAGD,
+  STATUS_ARCHIVEREN,
+  STATUS_GEARCHIVEERD,
+]
 
 /** Namen van het standaardkanaal dat Teams zelf aanmaakt. Die slaan we over. */
 const STANDAARDKANAAL = new Set(['algemeen', 'general'])
@@ -49,7 +61,10 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
  *   eigenaren: {naam?: string, upn?: string, entraId?: string}[],
  *   kanalen: {naam: string, omschrijving?: string, prive: boolean}[] }}
  */
-export const leesAanvraag = (rij, { status: verwacht = STATUS_GOEDGEKEURD, teamVerplicht = false } = {}) => {
+export const leesAanvraag = (
+  rij,
+  { status: verwacht = STATUS_GOEDGEKEURD, teamVerplicht = false, eigenarenVerplicht = true } = {},
+) => {
   if (!rij || typeof rij !== 'object') throw new InvoerFout('Geen aanvraag ontvangen')
 
   const aanvraagId = String(rij.zs_teamsaanvraagid ?? '').trim()
@@ -78,7 +93,7 @@ export const leesAanvraag = (rij, { status: verwacht = STATUS_GOEDGEKEURD, teamV
     gezien.add(sleutel)
     eigenaren.push({ naam: e?.naam || upn || entraId, upn, entraId })
   }
-  if (eigenaren.length === 0) throw new InvoerFout('Geen eigenaren met een Entra-ID of UPN in zs_eigenaren')
+  if (eigenarenVerplicht && eigenaren.length === 0) throw new InvoerFout('Geen eigenaren met een Entra-ID of UPN in zs_eigenaren')
 
   // Kanalen: [{naam,omschrijving,prive}]
   const namen = new Set()
@@ -140,4 +155,27 @@ export const leesPersonenLijst = (tekst) => {
     else if (w.includes('@')) lijst.push({ naam: w, upn: w })
   }
   return lijst
+}
+
+/**
+ * De mensen die een team in het portaal als eigenaar zien: de eigenaren uit de aanvraag plus de verantwoordelijke.
+ * Op e-mailadres (UPN) ontdubbeld; wie geen e-mailadres heeft, kan niet aan een contactpersoon worden gekoppeld.
+ * @returns {{ naam: string, email: string }[]}
+ */
+export const teamEigenaren = (rij) => {
+  const uit = []
+  const voegToe = (naam, email) => {
+    const e = typeof email === 'string' ? email.trim().toLowerCase() : ''
+    if (!e.includes('@') || uit.some((x) => x.email === e)) return
+    uit.push({ naam: String(naam ?? '').trim() || e, email: e })
+  }
+  let eigenaren = []
+  try {
+    eigenaren = parseJson(rij?.zs_eigenaren, 'zs_eigenaren')
+  } catch {
+    eigenaren = []
+  }
+  for (const e of eigenaren) voegToe(e?.naam, e?.email)
+  voegToe(rij?.zs_verantwoordelijkenaam, rij?.zs_verantwoordelijkeemail)
+  return uit
 }
