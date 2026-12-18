@@ -1,24 +1,27 @@
 // Teambeheer: Graph, SharePoint en Dataverse worden nagebootst.
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { generateKeyPair, exportSPKI, SignJWT } from 'jose'
+import { generateKeyPair, exportJWK, createLocalJWKSet, SignJWT } from 'jose'
 import { deps } from '../src/lib/graph.js'
-import { controleerInformatiebeheerder, GeenToegang, resetCaches } from '../src/lib/portaaltoken.js'
+import { controleerInformatiebeheerder, GeenToegang, resetCaches, sleutelDeps } from '../src/lib/entratoken.js'
 import * as beheer from '../src/lib/teambeheer.js'
 import { InvoerFout } from '../src/lib/aanvraag.js'
 
-const SITE = 'https://site.powerappsportals.com'
 const DV = 'https://org.crm4.dynamics.com'
 const WEBROL = '62e256d5-4217-427f-9735-c899bbc17283'
-const CONTACT = 'cccccccc-0000-0000-0000-000000000001'
 const TEAM = 'dddddddd-0000-0000-0000-000000000001'
 const AANVRAAG = '11111111-2222-3333-4444-555555555555'
 const U1 = 'aaaaaaaa-0000-0000-0000-000000000001'
 const U2 = 'aaaaaaaa-0000-0000-0000-000000000002'
 const DOOR = { naam: 'Mehmet', email: 'm@zaans.nl' }
 
-process.env.POWERPAGES_SITE_URL = SITE
-process.env.POWERPAGES_CLIENT_ID = 'teambeheer'
+const TENANT = 'eeeeeeee-0000-0000-0000-000000000001'
+const APP = 'ffffffff-0000-0000-0000-000000000001'
+const GROEP = '99999999-0000-0000-0000-000000000001'
+const OID = 'aaaaaaaa-0000-0000-0000-0000000000ee'
+process.env.ENTRA_TENANT_ID = TENANT
+process.env.TEAMBEHEER_CLIENT_ID = APP
+process.env.INFORMATIEBEHEERDERS_GROEP_ID = GROEP
 process.env.DATAVERSE_URL = DV
 process.env.INFORMATIEBEHEERDER_WEBROL_ID = WEBROL
 
@@ -43,37 +46,44 @@ beforeEach(() => {
   beheer.leegLijstCache()
 })
 
-// ── Token en webrol ──
+// ── Token en groep ──
 const { publicKey, privateKey } = await generateKeyPair('RS256')
-const pem = await exportSPKI(publicKey)
-const token = (claims = {}, aud = 'teambeheer') =>
-  new SignJWT({ given_name: 'Mehmet', family_name: 'Bakker', email: 'M@zaans.nl', ...claims })
-    .setProtectedHeader({ alg: 'RS256' })
-    .setSubject(CONTACT)
+const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' }
+sleutelDeps.maakSleutelset = () => createLocalJWKSet({ keys: [jwk] })
+const token = ({ aud = APP, iss = `https://login.microsoftonline.com/${TENANT}/v2.0`, scp = 'Teambeheer.Beheren', sleutel = privateKey } = {}) =>
+  new SignJWT({ name: 'Mehmet Bakker', preferred_username: 'M@zaans.nl', oid: OID, scp })
+    .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+    .setIssuer(iss)
     .setAudience(aud)
     .setIssuedAt()
     .setExpirationTime('10m')
-    .sign(privateKey)
+    .sign(sleutel)
 
-const tokenRoutes = (isIb) => [
-  ['GET', /\/_services\/auth\/publickey$/, () => [200, pem]],
-  ['GET', new RegExp(`powerpagecomponents\\(${WEBROL}\\)/powerpagecomponent_mspp_webrole_contact\\?.*contactid eq ${CONTACT}`), () => [200, { value: isIb ? [{ contactid: CONTACT }] : [] }]],
+const groepRoute = (isIb) => [
+  ['POST', new RegExp(`/users/${OID}/checkMemberGroups$`), (_u, body) => {
+    assert.deepEqual(body, { groupIds: [GROEP] })
+    return [200, { value: isIb ? [GROEP] : [] }]
+  }],
 ]
 
-test('informatiebeheerder met geldig token komt erdoor', async () => {
-  nep(tokenRoutes(true))
+test('informatiebeheerder met geldig Entra-token komt erdoor', async () => {
+  nep(groepRoute(true))
   const door = await controleerInformatiebeheerder(`Bearer ${await token()}`)
-  assert.deepEqual(door, { contactId: CONTACT, naam: 'Mehmet Bakker', email: 'm@zaans.nl' })
+  assert.deepEqual(door, { oid: OID, naam: 'Mehmet Bakker', email: 'm@zaans.nl' })
 })
 
-test('zonder webrol 403, zonder of met vreemd token 401', async () => {
-  nep(tokenRoutes(false))
+test('geen lid van de groep 403; zonder token, andere app, andere tenant, zonder scope of valse sleutel 401', async () => {
+  nep(groepRoute(false))
   await assert.rejects(controleerInformatiebeheerder(`Bearer ${await token()}`), (e) => e instanceof GeenToegang && e.status === 403)
-  await assert.rejects(controleerInformatiebeheerder(undefined), (e) => e.status === 401)
-  await assert.rejects(controleerInformatiebeheerder(`Bearer ${await token({}, 'iets-anders')}`), (e) => e.status === 401)
+  resetCaches()
+  nep(groepRoute(true))
+  const is401 = (e) => e instanceof GeenToegang && e.status === 401
+  await assert.rejects(controleerInformatiebeheerder(undefined), is401)
+  await assert.rejects(controleerInformatiebeheerder(`Bearer ${await token({ aud: 'iets-anders' })}`), is401)
+  await assert.rejects(controleerInformatiebeheerder(`Bearer ${await token({ iss: 'https://login.microsoftonline.com/andere/v2.0' })}`), is401)
+  await assert.rejects(controleerInformatiebeheerder(`Bearer ${await token({ scp: 'User.Read' })}`), is401)
   const ander = await generateKeyPair('RS256')
-  const vals = await new SignJWT({}).setProtectedHeader({ alg: 'RS256' }).setSubject(CONTACT).setAudience('teambeheer').setExpirationTime('10m').sign(ander.privateKey)
-  await assert.rejects(controleerInformatiebeheerder(`Bearer ${vals}`), (e) => e.status === 401)
+  await assert.rejects(controleerInformatiebeheerder(`Bearer ${await token({ sleutel: ander.privateKey })}`), is401)
 })
 
 // ── Overzicht ──

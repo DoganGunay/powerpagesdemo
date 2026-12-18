@@ -1,4 +1,0 @@
-description: Client-id waarvoor de SPA een ID-token ophaalt bij /_services/auth/token. De Azure Function van teambeheer accepteert alleen tokens met deze audience (app-instelling POWERPAGES_CLIENT_ID).
-id: cede4ce5-5b98-42ea-b625-648139723d48
-name: ImplicitGrantFlow/RegisteredClientId
-value: teams-aanvragen-teambeheer
