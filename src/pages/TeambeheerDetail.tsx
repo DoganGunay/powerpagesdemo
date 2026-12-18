@@ -318,14 +318,23 @@ function Instellingen({ team, alleenLezen, actie, herlaad }: ActieProps & { herl
     return () => window.clearTimeout(t)
   }, [site, siteWijzigt, team.id, alleenLezen])
 
-  // Hernoemtaak volgen tot hij klaar is.
+  // Hernoemtaak volgen tot hij klaar is. Elke ronde plant de volgende, ook als een statusvraag mislukt
+  // of (nog) geen taak teruggeeft.
+  const [peiling, setPeiling] = useState(0)
   useEffect(() => {
     if (!taak || KLAAR.has(taak.status.toLowerCase()) || !bron.current) return
+    let actief = true
     const t = window.setTimeout(() => {
-      svc.siteAdresStatus(team.id, bron.current).then((r) => setTaak(r.taak ?? taak), () => undefined)
+      svc
+        .siteAdresStatus(team.id, bron.current)
+        .then((r) => { if (actief && r.taak) setTaak(r.taak) }, () => undefined)
+        .finally(() => { if (actief) setPeiling((n) => n + 1) })
     }, 15000)
-    return () => window.clearTimeout(t)
-  }, [taak, team.id])
+    return () => {
+      actief = false
+      window.clearTimeout(t)
+    }
+  }, [taak, peiling, team.id])
   useEffect(() => {
     if (taak && taak.status.toLowerCase().startsWith('succe')) herlaad()
   }, [taak, herlaad])
