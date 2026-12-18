@@ -8,6 +8,8 @@
     "AZURE_TENANT_ID": "<tenant-id>",
     "AZURE_CLIENT_ID": "<alleen lokaal: app-registratie met de Graph-rechten uit de README>",
     "AZURE_CLIENT_SECRET": "<alleen lokaal; in Azure gebruikt de Function haar managed identity>",
-    "TEAMS_ZICHTBAARHEID": "private"
+    "TEAMS_ZICHTBAARHEID": "private",
+    "POWERPAGES_SITE_URL": "https://falcotademo.powerappsportals.com",
+    "POWERPAGES_CLIENT_ID": "teams-aanvragen-teambeheer"
   }
 }

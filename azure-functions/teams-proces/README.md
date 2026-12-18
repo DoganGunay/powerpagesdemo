@@ -137,6 +137,8 @@ JSON) geeft direct `400`.
 | `INFORMATIEBEHEERDERS` | Optioneel. Extra eigenaren: UPN's of object-ID's, gescheiden door komma's. |
 | `INFORMATIEBEHEERDERS_GROEP_ID` | Optioneel. Extra eigenaren uit een Entra-groep (geneste groepen tellen mee). |
 | `TEAMS_ZICHTBAARHEID` | `private` (standaard) of `public`. |
+| `POWERPAGES_SITE_URL` | Teambeheer: adres van de site, bijv. `https://falcotademo.powerappsportals.com`. De Function haalt hier de publieke sleutel op om het token te controleren. |
+| `POWERPAGES_CLIENT_ID` | Teambeheer: `teams-aanvragen-teambeheer`, gelijk aan site-instelling `ImplicitGrantFlow/RegisteredClientId` en `VITE_TEAMBEHEER_CLIENT_ID` in `.env.production`. |
 | `AzureWebJobsStorage` | Opslagaccount van de Function App (nodig voor Durable Functions). |
 
 Een contactpersoon met de webrol maar zonder e-mailadres, of zonder bijbehorende Entra-gebruiker, wordt overgeslagen
@@ -157,7 +159,8 @@ en komt als aandachtspunt in de notitie. Zonder één gevonden informatiebeheerd
    Kent toe: `Team.Create`, `Team.ReadBasic.All`, `TeamMember.ReadWrite.All`, `Channel.Create`,
    `Channel.ReadBasic.All`, `ChannelMember.ReadWrite.All`, `Group.Read.All`, `User.Read.All` en
    `TeamSettings.ReadWrite.All` (archiveren) en `Group.ReadWrite.All` (verwijderen). Het script slaat rechten over
-   die al zijn toegekend. `Group.ReadWrite.All` geeft schrijfrechten op alle groepen; de Function gebruikt het alleen
+   die al zijn toegekend. Voor Teambeheer komen daar `Channel.Delete.All`, `Sites.Read.All` en het
+   **SharePoint**-recht `Sites.FullControl.All` bij (zie *Teambeheer* hieronder). `Group.ReadWrite.All` geeft schrijfrechten op alle groepen; de Function gebruikt het alleen
    voor `DELETE /groups/{id}` van een groep met de markering van de aanvraag.
 4. **Toegang tot Dataverse** voor de managed identity, om de webrol te lezen:
    - Power Platform-beheercentrum → omgeving → *Instellingen* → *Gebruikers en machtigingen* → **Toepassingsgebruikers**
@@ -170,6 +173,9 @@ en komt als aandachtspunt in de notitie. Zonder één gevonden informatiebeheerd
      *Teameigenaar* (`zs_teameigenaar`); **Toevoegen aan** op *Contactpersoon*. De Function schrijft alleen in
      `zs_teameigenaar`; de status van aanvragen blijft de Logic App zetten.
    - Voor de bewaartermijn bij archiveren: **Lezen** op *Informatiecategorie* (`zs_informatiecategorie`).
+   - Voor Teambeheer: **Maken** en **Lezen** op *Teambeheerlog* (`zs_teambeheerlog`), **Schrijven** op *Teams-aanvraag*
+     (alleen om de eigenarenlijst bij te werken als een informatiebeheerder eigenaren wijzigt) en **Verwijderen** op
+     *Teameigenaar*.
    - Controleer de relatie (in PPDemo2 op 2026-12-14 gecontroleerd: werkt). Deze query moet de contactpersonen
      met de webrol teruggeven:
      ```
@@ -277,6 +283,45 @@ mislukte run **Resubmit**. De Function pakt het veilig opnieuw op.
 
 Zet ook een *Configure run after* op *has failed / has timed out* achter de HTTP-actie, met een *Update a row* die
 "Achtergrondproces niet bereikbaar" in de notitie zet. Zo blijft een aanvraag nooit zonder uitleg hangen.
+
+## Teambeheer (scherm voor informatiebeheerders)
+
+Informatiebeheerders beheren in het portaal (menu *Teambeheer*) álle teams in de tenant, zonder eigenaar te zijn: eigenaren
+en leden, naam en siteadres, kanalen en privacy. De SPA roept daarvoor `/api/beheer/...` aan (zie `src/functions/beheer.js`);
+de Function voert alles uit met haar managed identity.
+
+**Beveiliging.** Deze endpoints hebben geen functiesleutel (die zou in de browser staan). In plaats daarvan:
+1. De SPA haalt een ID-token bij de site: `POST /_services/auth/token?client_id=teams-aanvragen-teambeheer`
+   (OAuth implicit grant van Power Pages, standaard aan; client-id geregistreerd in site-instelling
+   `ImplicitGrantFlow/RegisteredClientId`).
+2. De Function controleert de handtekening met `<site>/_services/auth/publickey`, de audience en de verloopdatum.
+3. De Function controleert in Dataverse of de contactpersoon uit het token (`sub`) de webrol Informatiebeheerder heeft.
+   Zonder die webrol: `403`.
+
+**Logboek.** Elke wijziging komt in Dataverse-tabel `zs_teambeheerlog` (wie, wat, welk team). In het auditlog van Entra
+staat alleen de Function als uitvoerder. Het logboek staat per team in het portaal.
+
+**Mijn teams.** Wijzigt een informatiebeheerder de eigenaren van een team dat via het portaal is aangevraagd, dan werkt
+de Function ook de eigenarenlijst van de aanvraag en `zs_teameigenaar` bij.
+
+**Siteadres wijzigen.** Graph kan het adres van een site niet wijzigen. De Function gebruikt daarom dezelfde REST-API als
+het SharePoint-beheercentrum en `Rename-PnPTenantSite`: `POST https://<tenant>-admin.sharepoint.com/_api/SiteRenameJobs?api-version=1.4.7`.
+Deze API is **niet gedocumenteerd** en niet door Microsoft ondersteund; hij kan zonder aankondiging veranderen. Hij vraagt
+het SharePoint-applicatierecht `Sites.FullControl.All` (volledige toegang tot alle sites). Vooraf controleert de Function
+via Graph of het nieuwe adres vrij is; SharePoint zet een doorverwijzing op het oude adres. Het e-mailadres van de groep
+verandert niet mee.
+
+**Inrichten** (bovenop de stappen hierboven):
+1. `./scripts/graph-rechten.sh <function-app> <resourcegroep>` opnieuw draaien (kent de nieuwe rechten toe).
+2. Dataverse: `node dataverse/setup-dataverse.mjs --solution TeamsAanvragen` (maakt `zs_teambeheerlog`), en de
+   beveiligingsrol van de Function uitbreiden zoals in stap 4 hierboven.
+3. App-instellingen `POWERPAGES_SITE_URL` en `POWERPAGES_CLIENT_ID` zetten.
+4. **CORS** op de Function App: alleen het adres van de site toestaan:
+   ```bash
+   az functionapp cors add -n <function-app> -g <resourcegroep> --allowed-origins https://falcotademo.powerappsportals.com
+   ```
+5. Function publiceren, daarna de site bouwen en uploaden (`npm run build` gebruikt `.env.production` met het adres van
+   de Function App; controleer dat met `az functionapp show ... --query defaultHostName`).
 
 ## Testen
 
