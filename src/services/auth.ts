@@ -156,6 +156,9 @@ export const logout = (): void => {
     setDemoRol('uitgelogd')
     return
   }
+  // MSAL-cache van Teambeheer (en overige sessiegegevens) wissen, zodat een volgende gebruiker in dit tabblad
+  // niet het token van de vorige krijgt.
+  sessionStorage.clear()
   // Na afmelden niet meteen weer stil aanmelden; de knop Aanmelden heft dit op.
   sessionStorage.setItem(AFGEMELD_KEY, '1')
   window.location.href = '/Account/Login/LogOff?returnUrl=%2F'

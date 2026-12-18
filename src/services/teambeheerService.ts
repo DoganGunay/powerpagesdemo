@@ -131,7 +131,10 @@ const haalToken = async (vernieuw = false): Promise<string> => {
   const app = await haalMsal()
   const user = getCurrentUser()
   const loginHint = user?.email || user?.userName
-  const account = app.getActiveAccount() ?? app.getAllAccounts()[0]
+  // Alleen een account uit de cache gebruiken als het bij de huidige portaalgebruiker hoort; anders (bijv. na
+  // afmelden en aanmelden als iemand anders in hetzelfde tabblad) stil opnieuw aanmelden met de juiste loginHint.
+  const namen = [user?.email, user?.userName].filter(Boolean).map((n) => n!.toLowerCase())
+  const account = app.getAllAccounts().find((a) => namen.includes(a.username.toLowerCase()))
   try {
     const r = account
       ? await app.acquireTokenSilent({ scopes: SCOPES, account, forceRefresh: vernieuw })
