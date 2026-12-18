@@ -99,6 +99,10 @@ export default function AanvraagDetail() {
   const statusKeuzes = kiesbareStatussen(a.status)
   const set = <K extends keyof Aanvraag>(k: K, v: Aanvraag[K]) => setConcept({ ...concept, [k]: v })
   const gewijzigd = JSON.stringify(a) !== JSON.stringify(concept)
+  // Archivering afwijzen vraagt om een nieuwe, niet-lege toelichting die de eerdere notities niet wist.
+  const oudeNotitie = (a.beoordelingsnotitie ?? '').trim()
+  const nieuweNotitie = (concept.beoordelingsnotitie ?? '').trim()
+  const archiefToelichtingOk = nieuweNotitie !== '' && nieuweNotitie !== oudeNotitie && nieuweNotitie.startsWith(oudeNotitie)
 
   const opslaan = async () => {
     setBezig(true)
@@ -259,10 +263,10 @@ export default function AanvraagDetail() {
                   <textarea id="d-notitie" className="textarea" value={concept.beoordelingsnotitie ?? ''}
                     onChange={(e) => set('beoordelingsnotitie', e.target.value)} />
                 </div>
-                {isArchiefAfwijzing(a.status, concept.status) && (concept.beoordelingsnotitie ?? '') === (a.beoordelingsnotitie ?? '') && (
-                  <span className="error small">Licht in de toelichting toe waarom het team niet wordt gearchiveerd.</span>
+                {isArchiefAfwijzing(a.status, concept.status) && !archiefToelichtingOk && (
+                  <span className="error small">Voeg aan de toelichting toe waarom het team niet wordt gearchiveerd. Laat de eerdere notities staan.</span>
                 )}
-                <button className="btn btn-primary" disabled={!gewijzigd || bezig || (bewerkbaar && !verantwoordelijke) || (concept.status === 'afgewezen' && !concept.beoordelingsnotitie?.trim()) || (isArchiefAfwijzing(a.status, concept.status) && (concept.beoordelingsnotitie ?? '') === (a.beoordelingsnotitie ?? ''))} onClick={opslaan}>
+                <button className="btn btn-primary" disabled={!gewijzigd || bezig || (bewerkbaar && !verantwoordelijke) || (concept.status === 'afgewezen' && !concept.beoordelingsnotitie?.trim()) || (isArchiefAfwijzing(a.status, concept.status) && !archiefToelichtingOk)} onClick={opslaan}>
                   {bezig && <span className="spinner" />} Opslaan
                 </button>
                 {gewijzigd && <button className="btn btn-ghost btn-sm" onClick={() => { setConcept(a); setVerantwoordelijke(a.verantwoordelijke) }}>Wijzigingen ongedaan maken</button>}

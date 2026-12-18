@@ -162,6 +162,10 @@ export const maakVrijgeefOrchestratie = (retry) =>
         yield* kanaalEigenaren(doe, teamId, kanaal, toegevoegd, waarschuwingen)
       }
 
+      zet('Teamlink ophalen')
+      const { teamUrl } = yield doe('teamGegevens', teamId)
+
+      // Na teamGegevens, zodat een lopende orchestratie van een eerdere versie bij replay dezelfde volgorde houdt.
       zet('Eigenaren vastleggen voor het portaal')
       try {
         yield doe('registreerTeamEigenaren', aanvraag.aanvraagId)
@@ -169,9 +173,6 @@ export const maakVrijgeefOrchestratie = (retry) =>
         // Niet fataal: de timer 'teameigenaren-bijwerken' probeert het elke 5 minuten opnieuw.
         waarschuwingen.push(`Eigenaren nog niet vastgelegd voor Mijn teams (volgt automatisch): ${foutTekst(e)}`)
       }
-
-      zet('Teamlink ophalen')
-      const { teamUrl } = yield doe('teamGegevens', teamId)
       zet('Klaar')
       return {
         gelukt: true,
