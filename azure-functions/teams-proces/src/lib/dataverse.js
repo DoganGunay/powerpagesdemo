@@ -164,3 +164,18 @@ export const haalAanvragenMetStatus = (statussen) => {
   const filter = statussen.map((s) => `zs_status eq ${Number(s)}`).join(' or ')
   return allesUitDataverse(`zs_teamsaanvraags?$select=${AANVRAAG_KOLOMMEN}&$filter=${encodeURIComponent(filter)}`)
 }
+
+/**
+ * De actuele bewaartermijnen van informatiecategorieën (tabel zs_informatiecategorie), op id.
+ * @param {string[]} ids
+ * @returns {Promise<{ id: string, naam: string, jaren: number }[]>}
+ */
+export const haalCategorieen = async (ids) => {
+  const geldig = ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id))
+  if (!geldig.length) return []
+  const filter = geldig.map((id) => `zs_informatiecategorieid eq ${id}`).join(' or ')
+  const rijen = await allesUitDataverse(
+    `zs_informatiecategories?$select=zs_informatiecategorieid,zs_naam,zs_bewaartermijnjaren&$filter=${encodeURIComponent(filter)}`,
+  )
+  return rijen.map((r) => ({ id: String(r.zs_informatiecategorieid).toLowerCase(), naam: r.zs_naam, jaren: Number(r.zs_bewaartermijnjaren ?? 0) }))
+}

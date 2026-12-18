@@ -1,5 +1,4 @@
-// Voorbeelddata voor de lokale demo-modus. Alle namen en adressen zijn verzonnen.
-import type { Aanvraag, Kanaal, Persoon, StatusKey } from '../types'
+import type { Aanvraag, GekozenCategorie, Informatiecategorie, Kanaal, Persoon, StatusKey } from '../types'
 
 const p = (naam: string): Persoon => ({
   naam,
@@ -33,6 +32,23 @@ const maak = (
 }
 
 const lotte = { aanvragerNaam: 'Lotte de Vries', aanvragerEmail: 'l.devries@ziekenhuis-demo.nl' }
+
+/** Startset informatiecategorieën; gelijk aan dataverse/setup-dataverse.mjs. Termijnen zijn indicatief. */
+export const DEMO_CATEGORIEEN: Informatiecategorie[] = [
+  { id: 'cat-patient', naam: 'Patiëntgerelateerde informatie', omschrijving: 'Casuïstiek, MDO-stukken, informatie over individuele patiënten.', jaren: 20, toelichting: 'WGBO' },
+  { id: 'cat-onderzoek', naam: 'Wetenschappelijk onderzoek', omschrijving: 'Studiedossiers, protocollen, onderzoeksdata.', jaren: 25, toelichting: '15 jaar; 25 jaar bij geneesmiddelenonderzoek' },
+  { id: 'cat-kwaliteit', naam: 'Kwaliteit en veiligheid', omschrijving: 'Incidentmeldingen, audits, verbetertrajecten.', jaren: 10 },
+  { id: 'cat-financieel', naam: 'Financieel en inkoop', omschrijving: 'Begrotingen, contracten, offertes.', jaren: 7, toelichting: 'fiscale bewaarplicht' },
+  { id: 'cat-project', naam: 'Project en beleid', omschrijving: 'Projectplannen, besluiten, beleidsstukken.', jaren: 7 },
+  { id: 'cat-personeel', naam: 'Personeel en opleiding', omschrijving: 'Roosters, opleidingsdossiers, werving.', jaren: 2, toelichting: 'na uitdiensttreding' },
+  { id: 'cat-overleg', naam: 'Overleg en werkafspraken', omschrijving: "Agenda's, notulen, werkafspraken.", jaren: 2 },
+  { id: 'cat-tijdelijk', naam: 'Tijdelijke informatie', omschrijving: 'Concepten en losse afstemming zonder bewaarplicht.', jaren: 0, toelichting: 'geen bewaarplicht: verwijderen ligt voor de hand' },
+]
+
+const cat = (id: string): GekozenCategorie => {
+  const c = DEMO_CATEGORIEEN.find((x) => x.id === `cat-${id}`)!
+  return { id: c.id, naam: c.naam, jaren: c.jaren }
+}
 
 export const DEMO_AANVRAGEN: Aanvraag[] = [
   maak('nieuw', 0, {
@@ -136,7 +152,7 @@ export const DEMO_AANVRAGEN: Aanvraag[] = [
     aanvragerNaam: 'Kim van Leeuwen',
     aanvragerEmail: 'k.vanleeuwen@ziekenhuis-demo.nl',
   }),
-  maak('archiveringAangevraagd', 120, {
+  maak('afsluitenAangevraagd', 120, {
     typeTeam: 100000000,
     naam: 'PRJ - Implementatie spraakherkenning',
     omschrijving: 'Invoering van spraakherkenning bij het dicteren van verslagen.',
@@ -146,6 +162,8 @@ export const DEMO_AANVRAGEN: Aanvraag[] = [
     eigenaren: [p('Ruben Meijer'), p('Lotte de Vries')],
     kanalen: [k('Planning'), k('Testen')],
     teamUrl: 'https://teams.microsoft.com/l/team/demo-spraak',
+    afsluitwijze: 'archiveren',
+    informatiecategorieen: [cat('project'), cat('overleg')],
     archiveringsreden: 'Het project is afgerond en overgedragen aan de lijn.',
     archiveringAangevraagdDoor: 'Ruben Meijer',
     ...lotte,
@@ -159,8 +177,27 @@ export const DEMO_AANVRAGEN: Aanvraag[] = [
     eigenaren: [p('Lotte de Vries'), p('Jesse Brouwer')],
     kanalen: [k('Planning')],
     teamUrl: 'https://teams.microsoft.com/l/team/demo-verhuizing',
+    afsluitwijze: 'archiveren',
+    informatiecategorieen: [cat('financieel'), cat('overleg')],
+    bewarenTot: '2032-02-21',
     archiveringsreden: 'Verhuizing is klaar.',
     archiveringAangevraagdDoor: 'Lotte de Vries',
+    ...lotte,
+  }),
+  maak('afsluitenAangevraagd', 40, {
+    typeTeam: 100000002,
+    naam: 'OVL - Werkgroep kerstdiner',
+    afdeling: 100000012,
+    verantwoordelijke: p('Jesse Brouwer'),
+    thema: 100000006,
+    eigenaren: [p('Jesse Brouwer')],
+    kanalen: [],
+    teamUrl: 'https://teams.microsoft.com/l/team/demo-kerstdiner',
+    afsluitwijze: 'verwijderen',
+    verwijderreden: 'nietGebruikt',
+    bevestigd: true,
+    archiveringsreden: 'Per ongeluk aangemaakt; we gebruiken het bestaande team van Facilitair.',
+    archiveringAangevraagdDoor: 'Jesse Brouwer',
     ...lotte,
   }),
   maak('afgewezen', 8, {

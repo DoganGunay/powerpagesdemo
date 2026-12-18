@@ -32,12 +32,16 @@
   --s-vrijgegeven-bg: #e5f4ea;
   --s-afgewezen: #b4232f;
   --s-afgewezen-bg: #fbe9ea;
-  --s-archiveringAangevraagd: #8a4b0f;
-  --s-archiveringAangevraagd-bg: #fbeee0;
+  --s-afsluitenAangevraagd: #8a4b0f;
+  --s-afsluitenAangevraagd-bg: #fbeee0;
   --s-archiveren: #5a4f86;
   --s-archiveren-bg: #efedf7;
   --s-gearchiveerd: #56636f;
   --s-gearchiveerd-bg: #eceff2;
+  --s-verwijderen: #9b2c2c;
+  --s-verwijderen-bg: #fbeaea;
+  --s-verwijderd: #6b3a3a;
+  --s-verwijderd-bg: #f3e9e9;
 
   --radius: 12px;
   --radius-sm: 8px;
@@ -161,6 +165,7 @@ main { padding-block: 32px 64px; }
 }
 .badge::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .tag { display: inline-block; padding: 2px 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); font-size: 0.78rem; color: var(--ink-soft); }
+.tag-danger { background: var(--s-verwijderen-bg); border-color: #f0c7c7; color: var(--s-verwijderen); }
 
 .alert { border-radius: var(--radius-sm); padding: 12px 16px; display: flex; gap: 10px; align-items: flex-start; font-size: 0.92rem; }
 .alert-info { background: var(--teams-tint); color: #33358a; }
@@ -248,6 +253,19 @@ main { padding-block: 32px 64px; }
 .choice .t { font-weight: 600; }
 .choice .t, .choice .d { display: block; }
 .choice .d { font-size: 0.84rem; color: var(--muted); line-height: 1.4; margin-top: 2px; }
+.choice.danger .ico { background: var(--s-verwijderen-bg); color: var(--s-verwijderen); }
+.choice.danger:has(input:checked) { border-color: var(--s-verwijderen); background: var(--s-verwijderen-bg); box-shadow: 0 0 0 1px var(--s-verwijderen) inset; }
+
+/* Team afsluiten: lijst met informatiecategorieën en bevestiging */
+.cat-list { display: grid; gap: 6px; }
+.cat-item { display: flex; gap: 10px; align-items: flex-start; padding: 7px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: pointer; background: var(--surface); }
+.cat-item:has(input:checked) { border-color: var(--primary); background: var(--primary-tint); }
+.cat-item input { margin-top: 3px; accent-color: var(--primary); }
+.cat-item .t { font-weight: 600; }
+.cat-item .d { display: block; font-size: 0.82rem; color: var(--muted); }
+.cat-item .jaren { margin-left: auto; white-space: nowrap; font-size: 0.82rem; color: var(--ink-soft); font-weight: 600; }
+.bevestig { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: var(--radius-sm); background: var(--s-verwijderen-bg); border: 1px solid #f0c7c7; cursor: pointer; }
+.bevestig input { margin-top: 3px; accent-color: var(--s-verwijderen); }
 
 .name-preview {
   display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--radius-sm);
@@ -290,7 +308,7 @@ main { padding-block: 32px 64px; }
 .board-toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }
 .board-toolbar .input, .board-toolbar .select { width: auto; min-width: 180px; padding: 8px 10px; }
 .board { display: grid; grid-template-columns: repeat(5, minmax(220px, 1fr)) minmax(190px, 0.85fr); gap: 14px; overflow-x: auto; padding-bottom: 12px; align-items: start; }
-.board.archief { grid-template-columns: repeat(2, minmax(220px, 1fr)); max-width: 760px; }
+.board.archief { grid-template-columns: repeat(3, minmax(220px, 1fr)); max-width: 1120px; }
 .board.archief .column { min-height: 180px; }
 .column { background: #eaeff3; border-radius: var(--radius); display: flex; flex-direction: column; min-height: 420px; transition: background .15s, box-shadow .15s; }
 .column.drop-target { background: color-mix(in srgb, var(--col) 12%, #eaeff3); box-shadow: 0 0 0 2px var(--col) inset; }
@@ -395,7 +413,7 @@ main { padding-block: 32px 64px; }
     margin-inline: -16px; padding-inline: 16px; scroll-padding-inline: 16px;
   }
   .column { scroll-snap-align: start; min-height: 200px; }
-  .board.archief { grid-template-columns: repeat(2, 84vw); max-width: none; }
+  .board.archief { grid-template-columns: repeat(3, 84vw); max-width: none; }
 
   .toast { max-width: calc(100vw - 32px); bottom: 16px; }
 }

@@ -1,8 +1,8 @@
 // De losse stappen (activity functions) van het aanmaken van een team via Microsoft Graph.
 // Elke stap is los te herhalen: de orchestrator roept ze aan met een retrybeleid.
 import { graph, alles, eigenaarLid, odataTekst, GRAPH } from './graph.js'
-import { hoortBijAanvraag, teamBeschrijving, leesPersonenLijst, teamEigenaren } from './aanvraag.js'
-import { haalWebrolContacten, haalAanvraag, registreerEigenaren } from './dataverse.js'
+import { hoortBijAanvraag, teamBeschrijving, leesPersonenLijst, teamEigenaren, langsteTermijn } from './aanvraag.js'
+import { haalWebrolContacten, haalAanvraag, registreerEigenaren, haalCategorieen } from './dataverse.js'
 
 const ZICHTBAARHEID = () => (process.env.TEAMS_ZICHTBAARHEID === 'public' ? 'public' : 'private')
 
@@ -193,3 +193,42 @@ export const archiveerTeam = async (teamId) => {
 /** Legt de eigenaren van de aanvraag vast in zs_teameigenaar, zodat ze het team in het portaal zien. */
 export const registreerTeamEigenaren = async (aanvraagId) =>
   registreerEigenaren(await haalAanvraag(aanvraagId), teamEigenaren)
+
+/**
+ * Bewaartermijn bij archiveren. Neemt de actuele termijn uit zs_informatiecategorie (informatiebeheer kan die
+ * hebben aangepast); een categorie die niet meer bestaat houdt de termijn van het moment van aanvragen.
+ * @param {{ id: string, naam: string, jaren: number }[]} categorieen momentopname uit het verzoek
+ * @returns {{ categorieen: { id: string, naam: string, jaren: number }[], jaren: number, nietGevonden: string[] }}
+ */
+export const bepaalBewaartermijn = async (categorieen) => {
+  const actueel = await haalCategorieen(categorieen.map((c) => c.id).filter(Boolean))
+  const nietGevonden = []
+  const uit = categorieen.map((c) => {
+    const a = actueel.find((x) => x.id === c.id)
+    if (!a) nietGevonden.push(c.naam || c.id)
+    return a ?? c
+  })
+  return { categorieen: uit, jaren: langsteTermijn(uit), nietGevonden }
+}
+
+/**
+ * Verwijdert het team door de Microsoft 365-groep te verwijderen (DELETE /groups/{id}); daarmee gaan ook de
+ * gesprekken, de SharePoint-site en de mailbox weg. Een beheerder kan de groep 30 dagen herstellen.
+ * Alleen een groep met de markering van deze aanvraag in de beschrijving wordt verwijderd, zodat een verkeerde
+ * team-id nooit een ander team raakt. Bestaat de groep niet meer (herhaalde poging), dan is dat goed.
+ * @returns {{ verwijderd: true, alWeg?: true }}
+ */
+export const verwijderTeam = async ({ teamId, aanvraagId }) => {
+  const { status, body } = await graph('GET', `/groups/${teamId}?$select=id,description,resourceProvisioningOptions`, undefined, {
+    toegestaan: [404],
+  })
+  if (status === 404) return { verwijderd: true, alWeg: true }
+  if (!hoortBijAanvraag(body?.description, aanvraagId)) {
+    // De beschrijving van de groep kan na het aanmaken zijn aangepast; die van het team ook bekijken.
+    const team = await graph('GET', `/teams/${teamId}?$select=id,description`, undefined, { toegestaan: [404] })
+    if (!hoortBijAanvraag(team.body?.description, aanvraagId))
+      throw new Error(`De groep ${teamId} draagt niet de markering van deze aanvraag; verwijderen geweigerd`)
+  }
+  await graph('DELETE', `/groups/${teamId}`, undefined, { toegestaan: [404] })
+  return { verwijderd: true }
+}

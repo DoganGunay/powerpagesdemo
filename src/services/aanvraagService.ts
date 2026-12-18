@@ -1,10 +1,13 @@
 // Toegang tot Teams-aanvragen. Binnen Power Pages gaat dit via de Web API naar Dataverse;
 // lokaal (npm run dev) draait een demo-opslag in localStorage met voorbeelddata.
-import type { Aanvraag, MijnTeam, NieuweAanvraag, StatusKey } from '../types'
-import { STATUSSEN, TEAM_STATUSSEN, isBewerkbaar, magNaarStatus, statusDef, statusFromValue } from '../data/options'
+import type { Aanvraag, Afsluitverzoek, Afsluitwijze, Informatiecategorie, MijnTeam, NieuweAanvraag, StatusKey } from '../types'
+import {
+  AFSLUITWIJZE, STATUSSEN, bewarenTot, TEAM_STATUSSEN, VERWIJDERREDENEN, afsluitwijzeFromValue, isBewerkbaar, magNaarStatus, statusDef,
+  statusFromValue, verwijderredenFromValue,
+} from '../data/options'
 import { getCurrentUser, isPowerPages, displayName } from './auth'
 import { odataUrl, powerPagesFetch } from './powerPagesApi'
-import { DEMO_AANVRAGEN } from '../data/demoData'
+import { DEMO_AANVRAGEN, DEMO_CATEGORIEEN } from '../data/demoData'
 
 export interface AanvraagService {
   lijst(filter?: { alleenEigen?: boolean }): Promise<Aanvraag[]>
@@ -45,6 +48,11 @@ const KOLOMMEN = [
   'zs_teamurl',
   'zs_archiveringsreden',
   'zs_archiveringaangevraagddoor',
+  'zs_afsluitwijze',
+  'zs_verwijderreden',
+  'zs_informatiecategorieen',
+  'zs_bevestigd',
+  'zs_bewarentot',
   'zs_aanvragernaam',
   'zs_aanvrageremail',
   'zs_vrijgegevendoornaam',
@@ -85,6 +93,11 @@ const fromRow = (r: Row): Aanvraag => ({
   teamUrl: (r.zs_teamurl as string) ?? undefined,
   archiveringsreden: (r.zs_archiveringsreden as string) ?? undefined,
   archiveringAangevraagdDoor: (r.zs_archiveringaangevraagddoor as string) ?? undefined,
+  afsluitwijze: afsluitwijzeFromValue(r.zs_afsluitwijze),
+  verwijderreden: verwijderredenFromValue(r.zs_verwijderreden),
+  informatiecategorieen: parseJson(r.zs_informatiecategorieen, undefined),
+  bevestigd: (r.zs_bevestigd as boolean) ?? undefined,
+  bewarenTot: (r.zs_bewarentot as string) ?? undefined,
   aanvragerNaam: (r.zs_aanvragernaam as string) ?? undefined,
   aanvragerEmail: (r.zs_aanvrageremail as string) ?? undefined,
   vrijgegevenDoorNaam: (r.zs_vrijgegevendoornaam as string) ?? undefined,
@@ -156,7 +169,7 @@ const dataverseService: AanvraagService = {
   async wijzigStatus(id, status, notitie) {
     const huidig = await dataverseService.ophalen(id)
     if (!huidig) throw new Error('Aanvraag niet gevonden')
-    controleerOvergang(huidig.status, status)
+    controleerOvergang(huidig.status, status, huidig.afsluitwijze)
     const row = toRow({ status, ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}) })
     if (status === 'vrijgeven') Object.assign(row, vrijgeverVelden())
     await powerPagesFetch(`/_api/${ENTITY_SET}(${id})`, { method: 'PATCH', body: JSON.stringify(row) })
@@ -209,14 +222,14 @@ function vrijgeverVelden(): Row {
   }
 }
 
-function controleerOvergang(van: StatusKey, naar: StatusKey) {
-  if (!magNaarStatus(van, naar))
+function controleerOvergang(van: StatusKey, naar: StatusKey, afsluitwijze?: Afsluitwijze) {
+  if (!magNaarStatus(van, naar, afsluitwijze))
     throw new Error(`Van "${statusDef(van).label}" kan een aanvraag niet naar "${statusDef(naar).label}".`)
 }
 
 // ── Demo-opslag (lokaal) ────────────────────────────────────────────────────
 
-const STORE_KEY = 'demo-aanvragen-v2'
+const STORE_KEY = 'demo-aanvragen-v3'
 
 const load = (): Aanvraag[] => {
   const raw = localStorage.getItem(STORE_KEY)
@@ -240,17 +253,24 @@ const slug = (naam: string) =>
     .replace(/(^-|-$)/g, '')
 
 /**
- * Bootst de Logic App na: Goedgekeurd wordt na enkele seconden Aangemaakt, Vrijgeven wordt Vrijgegeven en
- * Archiveren wordt Gearchiveerd.
+ * Bootst de Logic App na: Goedgekeurd wordt na enkele seconden Aangemaakt, Vrijgeven wordt Vrijgegeven,
+ * Archiveren wordt Gearchiveerd (met Bewaren tot) en Verwijderen wordt Verwijderd.
  */
+const ACHTERGROND: StatusKey[] = ['goedgekeurd', 'vrijgeven', 'archiveren', 'verwijderen']
+
 const simuleerAchtergrondproces = (id: string) => {
   window.setTimeout(() => {
     const items = load()
     const item = items.find((a) => a.id === id)
-    if (!item || !['goedgekeurd', 'vrijgeven', 'archiveren'].includes(item.status)) return
+    if (!item || !ACHTERGROND.includes(item.status)) return
     if (item.status === 'vrijgeven') item.status = 'vrijgegeven'
-    else if (item.status === 'archiveren') item.status = 'gearchiveerd'
-    else {
+    else if (item.status === 'archiveren') {
+      item.status = 'gearchiveerd'
+      item.bewarenTot = bewarenTot(item.informatiecategorieen ?? [])
+    } else if (item.status === 'verwijderen') {
+      item.status = 'verwijderd'
+      item.teamUrl = undefined
+    } else {
       item.status = 'aangemaakt'
       item.teamUrl = `https://teams.microsoft.com/l/team/demo-${slug(item.naam)}`
     }
@@ -293,7 +313,7 @@ const demoService: AanvraagService = {
   async wijzigStatus(id, status, notitie) {
     const huidig = load().find((a) => a.id === id)
     if (!huidig) throw new Error('Aanvraag niet gevonden')
-    controleerOvergang(huidig.status, status)
+    controleerOvergang(huidig.status, status, huidig.afsluitwijze)
     const user = getCurrentUser()
     await demoBewaar(id, {
       status,
@@ -302,7 +322,7 @@ const demoService: AanvraagService = {
         ? { vrijgegevenDoorNaam: user ? displayName(user) : undefined, vrijgegevenDoorEmail: user?.email, vrijgegevenOp: new Date().toISOString() }
         : {}),
     })
-    if (status === 'goedgekeurd' || status === 'vrijgeven' || status === 'archiveren') simuleerAchtergrondproces(id)
+    if (ACHTERGROND.includes(status)) simuleerAchtergrondproces(id)
   },
   async bijwerken(id, velden) {
     const { status: _status, ...rest } = velden
@@ -330,16 +350,28 @@ export const STATUS_VOLGORDE = STATUSSEN.map((s) => s.key)
 
 export interface TeamService {
   mijnTeams(): Promise<MijnTeam[]>
-  /** Vraagt archivering aan. De informatiebeheerder keurt het daarna goed of af. */
-  archiveringAanvragen(team: MijnTeam, reden: string): Promise<void>
+  /** Vraagt aan om het team af te sluiten (archiveren of verwijderen). De informatiebeheerder keurt het goed of af. */
+  afsluitenAanvragen(team: MijnTeam, verzoek: Afsluitverzoek): Promise<void>
+  /** Informatiecategorieën met bewaartermijn, in de volgorde van informatiebeheer. */
+  informatiecategorieen(): Promise<Informatiecategorie[]>
 }
 
 const EIGENAAR_SET = 'zs_teameigenaars'
+export const CATEGORIE_SET = 'zs_informatiecategories'
+
+/** Controleert het verzoek voordat het wordt verstuurd; dezelfde regels gelden in het achtergrondproces. */
+function controleerVerzoek(team: MijnTeam, v: Afsluitverzoek) {
+  if (team.aanvraag.status !== 'vrijgegeven')
+    throw new Error(`Dit team staat op "${statusDef(team.aanvraag.status).label}"; afsluiten aanvragen kan alleen bij een vrijgegeven team.`)
+  if (v.wijze === 'archiveren' && !v.toelichting.trim()) throw new Error('Geef een toelichting.')
+  if (v.wijze === 'archiveren' && !v.categorieen?.length) throw new Error('Kies ten minste één informatiecategorie.')
+  if (v.wijze === 'verwijderen' && (!v.verwijderreden || !v.bevestigd)) throw new Error('Kies een reden en bevestig het verwijderen.')
+}
 
 /**
  * Een eigenaar ziet alleen zijn eigen rijen in zs_teameigenaar (tabelmachtiging op contactpersoon) en via die rijen
- * de bijbehorende aanvragen (onderliggende machtiging, alleen lezen). Archivering aanvragen schrijft alleen de reden
- * en het tijdstip in de eigen rij; het achtergrondproces zet daarna de status van de aanvraag.
+ * de bijbehorende aanvragen (onderliggende machtiging, alleen lezen). Afsluiten aanvragen schrijft het verzoek in de
+ * eigen rij; het achtergrondproces kopieert het naar de aanvraag en zet de status.
  */
 const dataverseTeamService: TeamService = {
   async mijnTeams() {
@@ -372,13 +404,37 @@ const dataverseTeamService: TeamService = {
       }))
       .filter((t) => t.aanvraag && TEAM_STATUSSEN.includes(t.aanvraag.status))
   },
-  async archiveringAanvragen(team, reden) {
-    if (team.aanvraag.status !== 'vrijgegeven')
-      throw new Error(`Dit team staat op "${statusDef(team.aanvraag.status).label}"; archivering aanvragen kan alleen bij een vrijgegeven team.`)
+  async afsluitenAanvragen(team, v) {
+    controleerVerzoek(team, v)
+    const verwijderen = v.wijze === 'verwijderen'
     await powerPagesFetch(`/_api/${EIGENAAR_SET}(${team.koppelingId})`, {
       method: 'PATCH',
-      body: JSON.stringify({ zs_archiveringsreden: reden, zs_archiveringaangevraagdop: new Date().toISOString() }),
+      body: JSON.stringify({
+        zs_afsluitwijze: AFSLUITWIJZE.find((o) => o.key === v.wijze)!.value,
+        zs_verwijderreden: verwijderen ? VERWIJDERREDENEN.find((o) => o.key === v.verwijderreden)!.value : null,
+        zs_informatiecategorieen: verwijderen ? null : JSON.stringify(v.categorieen),
+        zs_bevestigd: verwijderen ? !!v.bevestigd : false,
+        zs_archiveringsreden: v.toelichting.trim(),
+        // Als laatste: op deze kolom start de Logic App.
+        zs_archiveringaangevraagdop: new Date().toISOString(),
+      }),
     })
+  },
+  async informatiecategorieen() {
+    const res = await powerPagesFetch<{ value: Row[] }>(
+      odataUrl(CATEGORIE_SET, {
+        $select: 'zs_informatiecategorieid,zs_naam,zs_omschrijving,zs_bewaartermijnjaren,zs_termijntoelichting,zs_volgorde',
+        $filter: 'statecode eq 0',
+        $orderby: 'zs_volgorde asc,zs_naam asc',
+      }),
+    )
+    return (res?.value ?? []).map((r) => ({
+      id: r.zs_informatiecategorieid as string,
+      naam: r.zs_naam as string,
+      omschrijving: (r.zs_omschrijving as string) ?? undefined,
+      jaren: (r.zs_bewaartermijnjaren as number) ?? 0,
+      toelichting: (r.zs_termijntoelichting as string) ?? undefined,
+    }))
   },
 }
 
@@ -395,17 +451,27 @@ const demoTeamService: TeamService = {
       .filter((a) => TEAM_STATUSSEN.includes(a.status) && isEigenaarVan(a, user?.email))
       .map((a) => ({ koppelingId: `demo-eigenaar-${a.id}`, aanvraag: a }))
   },
-  async archiveringAanvragen(team, reden) {
+  async afsluitenAanvragen(team, v) {
     const huidig = load().find((a) => a.id === team.aanvraag.id)
-    if (!huidig || huidig.status !== 'vrijgegeven') throw new Error('Archivering aanvragen kan alleen bij een vrijgegeven team.')
+    if (!huidig) throw new Error('Team niet gevonden.')
+    controleerVerzoek({ ...team, aanvraag: huidig }, v)
     const user = getCurrentUser()
-    // Bootst la-teams-archiefverzoek na: die zet de aanvraag op Archivering aangevraagd.
+    const verwijderen = v.wijze === 'verwijderen'
+    // Bootst la-teams-archiefverzoek na: die kopieert het verzoek en zet de aanvraag op Afsluiten aangevraagd.
     await demoBewaar(huidig.id, {
-      status: 'archiveringAangevraagd',
-      archiveringsreden: reden,
+      status: 'afsluitenAangevraagd',
+      afsluitwijze: v.wijze,
+      verwijderreden: verwijderen ? v.verwijderreden : undefined,
+      informatiecategorieen: verwijderen ? undefined : v.categorieen,
+      bevestigd: verwijderen ? !!v.bevestigd : false,
+      archiveringsreden: v.toelichting.trim(),
       archiveringAangevraagdDoor: user ? displayName(user) : undefined,
     })
     window.dispatchEvent(new CustomEvent('aanvragen-gewijzigd'))
+  },
+  async informatiecategorieen() {
+    await delay()
+    return DEMO_CATEGORIEEN
   },
 }
 

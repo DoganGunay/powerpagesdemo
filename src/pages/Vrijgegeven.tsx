@@ -5,14 +5,19 @@ import { AFDELINGEN, TYPE_TEAM, label } from '../data/options'
 import { formatDatum, useAanvragen } from '../hooks'
 
 /**
- * Vrijgegeven en gearchiveerde teams. Ze staan niet meer op het bord; archiveringsverzoeken staan op het bord
+ * Vrijgegeven, gearchiveerde en verwijderde teams. Ze staan niet meer op het bord; afsluitverzoeken staan op het bord
  * in een eigen sectie.
  */
+const WEERGAVE = {
+  vrijgegeven: { titel: 'Vrijgegeven teams', uitleg: 'Aanvragen waarvan het team klaar is en de eigenaren toegang hebben.', leeg: 'vrijgegeven' },
+  gearchiveerd: { titel: 'Gearchiveerde teams', uitleg: 'Teams die op verzoek van een eigenaar zijn gearchiveerd. Ze zijn nog te lezen, maar niet meer te wijzigen.', leeg: 'gearchiveerde' },
+  verwijderd: { titel: 'Verwijderde teams', uitleg: 'Teams die op verzoek van een eigenaar zijn verwijderd. Een beheerder kan ze tot 30 dagen na verwijderen nog herstellen.', leeg: 'verwijderde' },
+} as const
 export default function Vrijgegeven() {
   const { items, loading, error, refresh } = useAanvragen(false)
   const [zoek, setZoek] = useState('')
   const [afdeling, setAfdeling] = useState('')
-  const [status, setStatus] = useState<'vrijgegeven' | 'gearchiveerd'>('vrijgegeven')
+  const [status, setStatus] = useState<keyof typeof WEERGAVE>('vrijgegeven')
 
   const lijst = useMemo(
     () =>
@@ -31,12 +36,8 @@ export default function Vrijgegeven() {
     <div className="container">
       <div className="section-head" style={{ marginTop: 0 }}>
         <div>
-          <h1 style={{ margin: 0 }}>{status === 'vrijgegeven' ? 'Vrijgegeven teams' : 'Gearchiveerde teams'}</h1>
-          <p className="muted" style={{ margin: 0 }}>
-            {status === 'vrijgegeven'
-              ? 'Aanvragen waarvan het team klaar is en de eigenaren toegang hebben.'
-              : 'Teams die op verzoek van een eigenaar zijn gearchiveerd. Ze zijn nog te lezen, maar niet meer te wijzigen.'}
-          </p>
+          <h1 style={{ margin: 0 }}>{WEERGAVE[status].titel}</h1>
+          <p className="muted" style={{ margin: 0 }}>{WEERGAVE[status].uitleg}</p>
         </div>
         <Link to="/beheer" className="btn"><Icon name="board" /> Naar het bord</Link>
       </div>
@@ -48,6 +49,7 @@ export default function Vrijgegeven() {
         <select id="vstatus" className="select" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
           <option value="vrijgegeven">Vrijgegeven ({items.filter((a) => a.status === 'vrijgegeven').length})</option>
           <option value="gearchiveerd">Gearchiveerd ({items.filter((a) => a.status === 'gearchiveerd').length})</option>
+          <option value="verwijderd">Verwijderd ({items.filter((a) => a.status === 'verwijderd').length})</option>
         </select>
         <label className="sr-only" htmlFor="vafd">Afdeling</label>
         <select id="vafd" className="select" value={afdeling} onChange={(e) => setAfdeling(e.target.value)}>
@@ -62,7 +64,7 @@ export default function Vrijgegeven() {
       {error && <div className="alert alert-error">{error}</div>}
       <div className="card req-list">
         {loading && <div className="empty">Laden…</div>}
-        {!loading && !lijst.length && <div className="empty">Er zijn nog geen {status === 'vrijgegeven' ? 'vrijgegeven' : 'gearchiveerde'} teams.</div>}
+        {!loading && !lijst.length && <div className="empty">Er zijn nog geen {WEERGAVE[status].leeg} teams.</div>}
         {lijst.map((a) => (
           <div key={a.id} className="req-row">
             <div className="row" style={{ flexWrap: 'nowrap', gap: 14 }}>
@@ -76,11 +78,12 @@ export default function Vrijgegeven() {
                   <span>{label(TYPE_TEAM, a.typeTeam)}</span>
                   <span>{label(AFDELINGEN, a.afdeling)}</span>
                   {a.verantwoordelijke?.naam && <span>Verantwoordelijke {a.verantwoordelijke.naam}</span>}
-                  <span>{status === 'vrijgegeven' ? `Vrijgegeven ${formatDatum(a.vrijgegevenOp ?? a.gewijzigdOp)}${a.vrijgegevenDoorNaam ? ` door ${a.vrijgegevenDoorNaam}` : ''}` : `Gearchiveerd ${formatDatum(a.gewijzigdOp)}`}</span>
+                  <span>{status === 'vrijgegeven' ? `Vrijgegeven ${formatDatum(a.vrijgegevenOp ?? a.gewijzigdOp)}${a.vrijgegevenDoorNaam ? ` door ${a.vrijgegevenDoorNaam}` : ''}` : status === 'gearchiveerd' ? `Gearchiveerd ${formatDatum(a.gewijzigdOp)}` : `Verwijderd ${formatDatum(a.gewijzigdOp)}`}</span>
+                  {status === 'gearchiveerd' && a.bewarenTot && <span>Bewaren tot {formatDatum(a.bewarenTot)}</span>}
                 </div>
               </div>
             </div>
-            {a.teamUrl ? (
+            {a.teamUrl && status !== 'verwijderd' ? (
               <a className="btn btn-sm" href={a.teamUrl} target="_blank" rel="noreferrer">Openen in Teams <Icon name="external" size={12} /></a>
             ) : <span />}
           </div>

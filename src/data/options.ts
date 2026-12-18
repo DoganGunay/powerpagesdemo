@@ -1,6 +1,6 @@
 // Keuzelijsten. De waarden komen overeen met de choice-kolommen in Dataverse
 // (zie dataverse/datamodel.json). Pas ze hier aan als je omgeving andere waarden gebruikt.
-import type { StatusKey } from '../types'
+import type { Afsluitwijze, Informatiecategorie, StatusKey, Verwijderreden } from '../types'
 
 export interface Option {
   value: number
@@ -59,37 +59,43 @@ export const STATUSSEN: StatusDef[] = [
   { key: 'vrijgeven', value: 100000006, label: 'Vrijgeven', uitleg: 'Het team is gecontroleerd. De eigenaren uit de aanvraag worden nu toegevoegd.' },
   { key: 'vrijgegeven', value: 100000004, label: 'Vrijgegeven', uitleg: 'De eigenaren hebben toegang en het team is klaar voor gebruik.', automatisch: true },
   { key: 'afgewezen', value: 100000005, label: 'Afgewezen', uitleg: 'De aanvraag is niet goedgekeurd. Zie de toelichting.' },
-  { key: 'archiveringAangevraagd', value: 100000007, label: 'Archivering aangevraagd', uitleg: 'Een eigenaar vraagt om het team te archiveren. Keur goed met Archiveren, of wijs af: dan gaat het terug naar Vrijgegeven.' },
-  { key: 'archiveren', value: 100000008, label: 'Archiveren', uitleg: 'Goedgekeurd. Het achtergrondproces archiveert het team.' },
+  { key: 'afsluitenAangevraagd', value: 100000007, label: 'Afsluiten aangevraagd', uitleg: 'Een eigenaar vraagt om het team af te sluiten: archiveren of verwijderen. Keur goed, of wijs af: dan gaat het terug naar Vrijgegeven.' },
+  { key: 'archiveren', value: 100000008, label: 'Archiveren', uitleg: 'Goedgekeurd. Het achtergrondproces archiveert het team en legt de bewaartermijn vast.' },
   { key: 'gearchiveerd', value: 100000009, label: 'Gearchiveerd', uitleg: 'Het team is gearchiveerd. Leden kunnen het nog lezen, maar er niets meer in plaatsen.', automatisch: true },
+  { key: 'verwijderen', value: 100000010, label: 'Verwijderen', uitleg: 'Goedgekeurd. Het achtergrondproces verwijdert het team met alle inhoud.' },
+  { key: 'verwijderd', value: 100000011, label: 'Verwijderd', uitleg: 'Het team en de bijbehorende Microsoft 365-groep zijn verwijderd. Herstellen kan nog 30 dagen via een beheerder.', automatisch: true },
 ]
 
 /** Alle stappen van het proces, in volgorde (zonder Afgewezen). */
 export const PROCES_STAPPEN: StatusKey[] = ['nieuw', 'inBehandeling', 'goedgekeurd', 'aangemaakt', 'vrijgeven', 'vrijgegeven']
 
-/** Stappen van het archiveren, na Vrijgegeven. */
-export const ARCHIEF_STAPPEN: StatusKey[] = ['archiveringAangevraagd', 'archiveren', 'gearchiveerd']
-export const isArchiefStatus = (s: StatusKey) => ARCHIEF_STAPPEN.includes(s)
+/** Alle statussen van het afsluiten, na Vrijgegeven. */
+export const AFSLUIT_STATUSSEN: StatusKey[] = ['afsluitenAangevraagd', 'archiveren', 'gearchiveerd', 'verwijderen', 'verwijderd']
+export const isAfsluitStatus = (s: StatusKey) => AFSLUIT_STATUSSEN.includes(s)
+
+/** Stappen van het afsluiten, afhankelijk van wat de eigenaar koos. */
+export const afsluitStappen = (wijze?: Afsluitwijze): StatusKey[] =>
+  wijze === 'verwijderen' ? ['afsluitenAangevraagd', 'verwijderen', 'verwijderd'] : ['afsluitenAangevraagd', 'archiveren', 'gearchiveerd']
 
 /** Kolommen op het kanbanbord. Vrijgegeven aanvragen zijn klaar en staan in een eigen lijst. */
 export const BORD_KOLOMMEN: StatusKey[] = PROCES_STAPPEN.filter((s) => s !== 'vrijgegeven')
-/** Kolommen van het bord met archiveringsverzoeken. Gearchiveerde teams staan in de lijst met teams. */
-export const ARCHIEF_KOLOMMEN: StatusKey[] = ['archiveringAangevraagd', 'archiveren']
+/** Kolommen van het bord met afsluitverzoeken. Gearchiveerde en verwijderde teams staan in de lijst met teams. */
+export const AFSLUIT_KOLOMMEN: StatusKey[] = ['afsluitenAangevraagd', 'archiveren', 'verwijderen']
 
 /** Statussen waarin het team bestaat; de eigenaren zien het onder Mijn teams. */
-export const TEAM_STATUSSEN: StatusKey[] = ['vrijgegeven', ...ARCHIEF_STAPPEN]
+export const TEAM_STATUSSEN: StatusKey[] = ['vrijgegeven', ...AFSLUIT_STATUSSEN]
 
 /** Statussen waarin het achtergrondproces bezig is; dan ververst de app vanzelf. */
-export const ACHTERGROND_BEZIG: StatusKey[] = ['goedgekeurd', 'vrijgeven', 'archiveren']
+export const ACHTERGROND_BEZIG: StatusKey[] = ['goedgekeurd', 'vrijgeven', 'archiveren', 'verwijderen']
 
 /**
  * Toegestane statusovergangen. Een aanvraag schuift steeds één stap op en gaat nooit terug,
  * behalve van In behandeling terug naar Nieuwe aanvraag. Afwijzen kan alleen vanuit In behandeling.
  * Goedgekeurd → Aangemaakt en Vrijgeven → Vrijgegeven staan hier niet in: die stappen zet alleen het
  * achtergrondproces, zodra het team is aangemaakt of de eigenaren zijn toegevoegd.
- * Archiveren: een eigenaar vraagt het aan in Mijn teams (Vrijgegeven → Archivering aangevraagd, gezet door het
- * achtergrondproces). De informatiebeheerder keurt goed (Archiveren) of wijst af (terug naar Vrijgegeven).
- * Archiveren → Gearchiveerd zet het achtergrondproces.
+ * Afsluiten: een eigenaar vraagt het aan in Mijn teams (Vrijgegeven → Afsluiten aangevraagd, gezet door het
+ * achtergrondproces). De informatiebeheerder keurt goed (Archiveren of Verwijderen, wat de eigenaar koos) of wijst
+ * af (terug naar Vrijgegeven). Archiveren → Gearchiveerd en Verwijderen → Verwijderd zet het achtergrondproces.
  */
 export const STATUS_OVERGANGEN: Record<StatusKey, StatusKey[]> = {
   nieuw: ['inBehandeling'],
@@ -99,20 +105,30 @@ export const STATUS_OVERGANGEN: Record<StatusKey, StatusKey[]> = {
   vrijgeven: [],
   vrijgegeven: [],
   afgewezen: [],
-  archiveringAangevraagd: ['archiveren', 'vrijgegeven'],
+  afsluitenAangevraagd: ['archiveren', 'verwijderen', 'vrijgegeven'],
   archiveren: [],
   gearchiveerd: [],
+  verwijderen: [],
+  verwijderd: [],
 }
 
-/** Een archiveringsverzoek afwijzen: de informatiebeheerder zet het team terug op Vrijgegeven, met een toelichting. */
-export const isArchiefAfwijzing = (van: StatusKey, naar: StatusKey) => van === 'archiveringAangevraagd' && naar === 'vrijgegeven'
+/** Een afsluitverzoek afwijzen: de informatiebeheerder zet het team terug op Vrijgegeven, met een toelichting. */
+export const isAfsluitAfwijzing = (van: StatusKey, naar: StatusKey) => van === 'afsluitenAangevraagd' && naar === 'vrijgegeven'
 
-export const magNaarStatus = (van: StatusKey, naar: StatusKey): boolean =>
-  van === naar || STATUS_OVERGANGEN[van].includes(naar)
+/**
+ * Mag een aanvraag van `van` naar `naar`? Bij een afsluitverzoek keurt de informatiebeheerder alleen goed wat de
+ * eigenaar koos: Archiveren of Verwijderen. (Oudere verzoeken zonder keuze waren archiveringsverzoeken.)
+ */
+export const magNaarStatus = (van: StatusKey, naar: StatusKey, afsluitwijze?: Afsluitwijze): boolean => {
+  if (van === naar) return true
+  if (!STATUS_OVERGANGEN[van].includes(naar)) return false
+  if (van === 'afsluitenAangevraagd' && (naar === 'archiveren' || naar === 'verwijderen')) return naar === (afsluitwijze ?? 'archiveren')
+  return true
+}
 
 /** Statussen die je vanuit `van` kunt kiezen (inclusief de huidige), in procesvolgorde. */
-export const kiesbareStatussen = (van: StatusKey): StatusDef[] =>
-  STATUSSEN.filter((s) => magNaarStatus(van, s.key))
+export const kiesbareStatussen = (van: StatusKey, afsluitwijze?: Afsluitwijze): StatusDef[] =>
+  STATUSSEN.filter((s) => magNaarStatus(van, s.key, afsluitwijze))
 
 /** Vanaf Goedgekeurd liggen de gegevens vast; ook een afgewezen aanvraag is niet meer te wijzigen. */
 export const isBewerkbaar = (status: StatusKey): boolean => status === 'nieuw' || status === 'inBehandeling'
@@ -125,3 +141,41 @@ export const label = (options: Option[], value: number | undefined): string =>
   options.find((o) => o.value === value)?.label ?? '—'
 
 export const STANDAARD_KANALEN = ['Algemeen']
+
+// ── Team afsluiten ──────────────────────────────────────────────────────────
+
+/** Choice zs_afsluitwijze. */
+export const AFSLUITWIJZE: { key: Afsluitwijze; value: number; label: string }[] = [
+  { key: 'archiveren', value: 100000000, label: 'Archiveren' },
+  { key: 'verwijderen', value: 100000001, label: 'Verwijderen' },
+]
+
+/** Choice zs_verwijderreden, met de bevestiging die de eigenaar daarbij moet aanvinken. */
+export const VERWIJDERREDENEN: { key: Verwijderreden; value: number; label: string; bevestiging: string }[] = [
+  {
+    key: 'klaar',
+    value: 100000000,
+    label: 'Team is klaar, gegevens zijn veiliggesteld',
+    bevestiging: 'Ik heb de gegevens die bewaard moeten worden zelf veiliggesteld en ga akkoord met vernietiging van het team en alle inhoud.',
+  },
+  {
+    key: 'nietGebruikt',
+    value: 100000001,
+    label: 'Team is verkeerd aangemaakt of niet gebruikt',
+    bevestiging: 'Het team bevat geen gegevens die bewaard moeten worden.',
+  },
+]
+
+export const afsluitwijzeFromValue = (v: unknown): Afsluitwijze | undefined => AFSLUITWIJZE.find((o) => o.value === v)?.key
+export const verwijderredenFromValue = (v: unknown): Verwijderreden | undefined => VERWIJDERREDENEN.find((o) => o.value === v)?.key
+export const verwijderreden = (key?: Verwijderreden) => VERWIJDERREDENEN.find((o) => o.key === key)
+
+/** Langste bewaartermijn van de gekozen categorieën, in jaren. */
+export const langsteTermijn = (categorieen: Pick<Informatiecategorie, 'jaren'>[]) =>
+  categorieen.reduce((max, c) => Math.max(max, c.jaren), 0)
+
+/** Bewaren tot: vandaag (of `vanaf`) plus de langste termijn, als ISO-datum (jjjj-mm-dd). */
+export const bewarenTot = (categorieen: Pick<Informatiecategorie, 'jaren'>[], vanaf = new Date()): string => {
+  const d = new Date(Date.UTC(vanaf.getUTCFullYear() + langsteTermijn(categorieen), vanaf.getUTCMonth(), vanaf.getUTCDate()))
+  return d.toISOString().slice(0, 10)
+}
