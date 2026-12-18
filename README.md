@@ -16,6 +16,7 @@ en wordt met de **PAC CLI** naar Power Pages gebracht.
 | Aanvraag (detail, beoordelen) | `/aanvragen/:id` | Aanvrager (lezen), informatiebeheerder (bewerken + status) |
 | Beoordelen (kanbanbord, knop *Vernieuwen*) | `/beheer` | Webrol **Informatiebeheerder** |
 | Vrijgegeven teams (lijst) | `/vrijgegeven` | Webrol **Informatiebeheerder** |
+| Instellingen: sjablonen (type team + Teams-instellingen) | `/instellingen` | Webrol **Informatiebeheerder** |
 
 **Proces:** Nieuwe aanvraag → In behandeling → Goedgekeurd → Aangemaakt → Vrijgeven → Vrijgegeven (plus Afgewezen).
 De informatiebeheerder zet de status in het formulier of sleept de kaart op het bord. *Goedgekeurd → Aangemaakt* en
@@ -33,7 +34,7 @@ Regels voor de status (`STATUS_OVERGANGEN` in `src/data/options.ts`):
 De portal controleert dit in de app en in de service-laag. Dataverse zelf dwingt het nog niet af; daarvoor is later
 een plug-in of Power Automate-controle nodig.
 
-**Velden:** Type team (Project, Kennis, Overleg, Samenwerking), Naam van het team (met voorvoegsel PRJ/KEN/OVL/SAM),
+**Velden:** Type team (een sjabloon uit `zs_teamsjabloon`; startset Project, Kennis, Overleg, Samenwerking), Naam van het team (met het voorvoegsel van het sjabloon, zoals PRJ),
 Afdeling, Verantwoordelijke, Thema, Eigenaren (minimaal 2), Aan te maken kanalen (incl. privékanalen), Omschrijving.
 
 ## Lokaal draaien (demo-modus)
@@ -85,17 +86,39 @@ een Dataverse-omgeving met Power Pages, en in het Power Platform-beheercentrum `
      | Aanvragen – beheer | Informatiebeheerder | Globaal | Lezen, Schrijven, Maken, Toevoegen, Toevoegen aan |
      | Contact – zelf | Authenticated Users | Zelf (`contact`) | Lezen, Toevoegen |
      | Gebruikers – lezen | Authenticated Users | Globaal (`systemuser`) | Lezen, Toevoegen aan |
+     | Sjablonen – lezen | Authenticated Users | Globaal (`zs_teamsjabloon`) | Lezen, Toevoegen aan |
+     | Sjablonen – beheer | Informatiebeheerder | Globaal (`zs_teamsjabloon`) | Lezen, Schrijven, Maken, Verwijderen, Toevoegen, Toevoegen aan |
 
    - Site-instellingen voor de Web API:
 
      | Naam | Waarde |
      |---|---|
      | `Webapi/zs_teamsaanvraag/enabled` | `true` |
-     | `Webapi/zs_teamsaanvraag/fields` | `zs_teamsaanvraagid,zs_nummer,zs_naam,zs_typeteam,zs_omschrijving,zs_afdeling,zs_verantwoordelijkenaam,zs_verantwoordelijkeemail,zs_verantwoordelijkeid,zs_verantwoordelijke,zs_thema,zs_eigenaren,zs_kanalen,zs_status,zs_beoordelingsnotitie,zs_teamurl,zs_aanvragernaam,zs_aanvrageremail,zs_vrijgegevendoornaam,zs_vrijgegevendooremail,zs_vrijgegevenop,zs_aanvrager,_zs_verantwoordelijke_value,_zs_aanvrager_value,createdon,modifiedon` (lookups ook als `_<naam>_value`, anders weigert de Web API `$select` erop) |
+     | `Webapi/zs_teamsaanvraag/fields` | `zs_teamsaanvraagid,zs_nummer,zs_naam,zs_typeteam,zs_omschrijving,zs_afdeling,zs_verantwoordelijkenaam,zs_verantwoordelijkeemail,zs_verantwoordelijkeid,zs_verantwoordelijke,zs_thema,zs_eigenaren,zs_kanalen,zs_status,zs_beoordelingsnotitie,zs_teamurl,zs_aanvragernaam,zs_aanvrageremail,zs_vrijgegevendoornaam,zs_vrijgegevendooremail,zs_vrijgegevenop,zs_aanvrager,_zs_verantwoordelijke_value,_zs_aanvrager_value,zs_sjabloon,zs_Sjabloon,_zs_sjabloon_value,zs_teaminstellingen,createdon,modifiedon` (lookups ook als `_<naam>_value`, anders weigert de Web API `$select` erop) |
      | `Authentication/OpenIdConnect/AzureAD/LoginClaimsMapping` | `firstname=given_name,lastname=family_name,emailaddress1=upn` |
      | `Authentication/OpenIdConnect/AzureAD/RegistrationClaimsMapping` | `firstname=given_name,lastname=family_name,emailaddress1=upn` |
 
+   Voor sjablonen staan `Webapi/zs_teamsjabloon/enabled` en `.../fields` in `.powerpages-site/site-settings`.
+
    Ophalen naar lokaal kan met `pac pages download-code-site --path ./site --webSiteId <id>`.
+
+## Sjablonen (type team)
+
+Informatiebeheerders beheren onder **Instellingen** (`/instellingen`) de sjablonen: het type team dat een aanvrager
+in stap 1 kiest. Een sjabloon heeft een naam, omschrijving, voorvoegsel voor de teamnaam, icoon, volgorde en de
+Teams-instellingen: privé of openbaar, wat leden en gasten mogen, berichten, en GIF's/stickers/memes. Die
+instellingen zijn ja/nee-kolommen in `zs_teamsjabloon` en volgen `memberSettings`, `guestSettings`,
+`messagingSettings` en `funSettings` van Microsoft Graph. Standaardkanalen horen niet bij een sjabloon.
+
+- **Goedkeuren:** het portaal kopieert de instellingen van het sjabloon (in Graph-vorm) naar `zs_teaminstellingen`
+  van de aanvraag. De Azure Function maakt het team daarmee aan; latere wijzigingen aan het sjabloon raken dat team niet.
+  Aanvragen zonder vastgelegde instellingen krijgen de Teams-standaard (zichtbaarheid uit `TEAMS_ZICHTBAARHEID`).
+- **Verwijderen:** alleen een sjabloon dat geen aanvraag gebruikt. De relatie `zs_teamsjabloon_teamsaanvraag_sjabloon`
+  staat op *Restrict*; een gebruikt sjabloon kun je deactiveren. Er blijft altijd minstens één actief sjabloon.
+- **Migratie:** `npm run setup:dataverse` maakt de tabel aan, vult de startset (Project, Kennis, Overleg,
+  Samenwerking) als de tabel leeg is, en koppelt bestaande aanvragen via hun oude keuzewaarde (`zs_typeteam`) aan
+  het juiste sjabloon. De oude keuzekolom `zs_typeteam` wordt niet meer gebruikt; verwijder hem pas als alle
+  aanvragen een sjabloon hebben.
 
 ## Personen zoeken (Dataverse-tabel User)
 

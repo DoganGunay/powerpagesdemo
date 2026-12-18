@@ -8,13 +8,6 @@ export interface Option {
   omschrijving?: string
 }
 
-export const TYPE_TEAM: Option[] = [
-  { value: 100000000, label: 'Project', omschrijving: 'Tijdelijk team rond een project met een duidelijke einddatum.' },
-  { value: 100000001, label: 'Kennis', omschrijving: 'Kennis delen en vastleggen binnen een vakgebied of netwerk.' },
-  { value: 100000002, label: 'Overleg', omschrijving: 'Vaste overlegstructuur, zoals een werkgroep of commissie.' },
-  { value: 100000003, label: 'Samenwerking', omschrijving: 'Doorlopende samenwerking binnen of tussen afdelingen.' },
-]
-
 export const AFDELINGEN: Option[] = [
   { value: 100000000, label: 'Spoedeisende Hulp' },
   { value: 100000001, label: 'Intensive Care' },

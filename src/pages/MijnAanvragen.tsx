@@ -1,11 +1,13 @@
 import { Link } from 'react-router-dom'
-import { Icon, TYPE_ICON } from '../components/Icon'
+import { Icon } from '../components/Icon'
+import { useSjablonen } from '../sjablonen'
 import { StatusBadge } from '../components/StatusBadge'
-import { AFDELINGEN, TYPE_TEAM, label } from '../data/options'
+import { AFDELINGEN, label } from '../data/options'
 import { formatDatum, useAanvragen } from '../hooks'
 
 export default function MijnAanvragen() {
   const { items, loading, error } = useAanvragen(true)
+  const sj = useSjablonen()
 
   return (
     <div className="container">
@@ -24,13 +26,13 @@ export default function MijnAanvragen() {
           <Link key={a.id} to={`/aanvragen/${a.id}`} className="req-row">
             <div className="row" style={{ flexWrap: 'nowrap', gap: 14 }}>
               <span className="choice" style={{ padding: 0, border: 0, background: 'none', cursor: 'inherit' }}>
-                <span className="ico"><Icon name={TYPE_ICON[a.typeTeam]} /></span>
+                <span className="ico"><Icon name={sj.icoon(a.sjabloonId)} /></span>
               </span>
               <div>
                 <div className="title">{a.naam}</div>
                 <div className="meta">
                   <span>{a.nummer}</span>
-                  <span>{label(TYPE_TEAM, a.typeTeam)}</span>
+                  <span>{sj.naam(a.sjabloonId)}</span>
                   <span>{label(AFDELINGEN, a.afdeling)}</span>
                   <span>Ingediend {formatDatum(a.aangemaaktOp)}</span>
                 </div>

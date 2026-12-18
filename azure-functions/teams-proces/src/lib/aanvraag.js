@@ -61,6 +61,50 @@ const parseJson = (waarde, veld) => {
 
 export class InvoerFout extends Error {}
 
+/**
+ * Toegestane Teams-instellingen per groep, zoals Graph ze kent bij POST /teams. Alleen deze sleutels gaan mee, zodat
+ * een gewijzigde kolom in Dataverse nooit iets anders aan het team kan zetten.
+ */
+const INSTELLINGEN = {
+  memberSettings: ['allowCreateUpdateChannels', 'allowCreatePrivateChannels', 'allowDeleteChannels', 'allowAddRemoveApps',
+    'allowCreateUpdateRemoveTabs', 'allowCreateUpdateRemoveConnectors'],
+  guestSettings: ['allowCreateUpdateChannels', 'allowDeleteChannels'],
+  messagingSettings: ['allowUserEditMessages', 'allowUserDeleteMessages', 'allowOwnerDeleteMessages', 'allowTeamMentions',
+    'allowChannelMentions'],
+  funSettings: ['allowGiphy', 'allowStickersAndMemes', 'allowCustomMemes'],
+}
+
+/**
+ * Leest zs_teaminstellingen: de instellingen van het sjabloon, door het portaal vastgelegd bij Goedkeuren.
+ * Ontbreekt de kolom (oudere aanvraag), dan undefined: het team krijgt dan de standaard van Teams.
+ * @returns {undefined | { visibility?: 'private'|'public', memberSettings?: object, guestSettings?: object,
+ *   messagingSettings?: object, funSettings?: object }}
+ */
+export const leesTeaminstellingen = (waarde) => {
+  if (waarde == null || waarde === '') return undefined
+  let v = waarde
+  if (typeof v === 'string') {
+    try {
+      v = JSON.parse(v)
+    } catch {
+      throw new InvoerFout('zs_teaminstellingen bevat geen geldige JSON')
+    }
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new InvoerFout('zs_teaminstellingen is geen object')
+  const uit = {}
+  if (v.visibility === 'private' || v.visibility === 'public') uit.visibility = v.visibility
+  for (const [groep, sleutels] of Object.entries(INSTELLINGEN)) {
+    const bron = v[groep]
+    if (!bron || typeof bron !== 'object') continue
+    const doel = {}
+    for (const k of sleutels) if (typeof bron[k] === 'boolean') doel[k] = bron[k]
+    if (groep === 'funSettings' && (bron.giphyContentRating === 'moderate' || bron.giphyContentRating === 'strict'))
+      doel.giphyContentRating = bron.giphyContentRating
+    if (Object.keys(doel).length) uit[groep] = doel
+  }
+  return Object.keys(uit).length ? uit : undefined
+}
+
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
@@ -121,6 +165,7 @@ export const leesAanvraag = (
   }
 
   const afsluiting = afsluitwijze ? leesAfsluiting(rij, afsluitwijze) : undefined
+  const teaminstellingen = leesTeaminstellingen(rij.zs_teaminstellingen)
 
   return {
     aanvraagId: aanvraagId.toLowerCase(),
@@ -131,6 +176,7 @@ export const leesAanvraag = (
     teamId: teamId?.toLowerCase(),
     eigenaren,
     kanalen,
+    ...(teaminstellingen ? { teaminstellingen } : {}),
     ...(afsluiting ? { afsluiting } : {}),
   }
 }

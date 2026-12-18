@@ -90,11 +90,14 @@ export const startTeam = async ({ aanvraag, eigenaar }) => {
   if (bestaand.teamId) return { teamId: bestaand.teamId }
   if (bestaand.conflict) throw new Error(`Er bestaat al een ander team met de naam "${aanvraag.naam}"`)
 
+  // Instellingen van het sjabloon (vastgelegd bij Goedkeuren); zonder sjabloon de standaard van Teams.
+  const { visibility, ...instellingen } = aanvraag.teaminstellingen ?? {}
   const { headers } = await graph('POST', '/teams', {
     'template@odata.bind': `${GRAPH}/teamsTemplates('standard')`,
     displayName: aanvraag.naam,
     description: teamBeschrijving(aanvraag),
-    visibility: ZICHTBAARHEID(),
+    visibility: visibility ?? ZICHTBAARHEID(),
+    ...instellingen,
     // Met applicatierechten moet er precies één eigenaar in members staan; de rest volgt daarna.
     members: [eigenaarLid(eigenaar.entraId)],
   })

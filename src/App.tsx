@@ -10,9 +10,12 @@ import Vrijgegeven from './pages/Vrijgegeven'
 import MijnTeams from './pages/MijnTeams'
 import Teambeheer from './pages/Teambeheer'
 import TeambeheerDetail from './pages/TeambeheerDetail'
+import Instellingen from './pages/Instellingen'
+import { SjablonenProvider } from './sjablonen'
 
 export default function App() {
   return (
+    <SjablonenProvider>
     <Layout>
       <Routes>
         <Route path="/" element={<Home />} />
@@ -24,8 +27,10 @@ export default function App() {
         <Route path="/vrijgegeven" element={<RequireAuth rol="informatiebeheerder"><Vrijgegeven /></RequireAuth>} />
         <Route path="/teambeheer" element={<RequireAuth rol="informatiebeheerder"><Teambeheer /></RequireAuth>} />
         <Route path="/teambeheer/:id" element={<RequireAuth rol="informatiebeheerder"><TeambeheerDetail /></RequireAuth>} />
+        <Route path="/instellingen" element={<RequireAuth rol="informatiebeheerder"><Instellingen /></RequireAuth>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>
+    </SjablonenProvider>
   )
 }

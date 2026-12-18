@@ -136,7 +136,7 @@ JSON) geeft direct `400`.
 | `DATAVERSE_WEBROL_RELATIE` | Optioneel. N:N-relatie tussen webrol en contactpersoon, standaard `powerpagecomponent_mspp_webrole_contact` (uitgebreid datamodel). |
 | `INFORMATIEBEHEERDERS` | Optioneel. Extra eigenaren: UPN's of object-ID's, gescheiden door komma's. |
 | `INFORMATIEBEHEERDERS_GROEP_ID` | Optioneel. Extra eigenaren uit een Entra-groep (geneste groepen tellen mee). |
-| `TEAMS_ZICHTBAARHEID` | `private` (standaard) of `public`. |
+| `TEAMS_ZICHTBAARHEID` | `private` (standaard) of `public`. Alleen voor aanvragen zonder `zs_teaminstellingen`; anders bepaalt het sjabloon de zichtbaarheid en de overige Teams-instellingen. |
 | `POWERPAGES_SITE_URL` | Teambeheer: adres van de site, bijv. `https://falcotademo.powerappsportals.com`. De Function haalt hier de publieke sleutel op om het token te controleren. |
 | `POWERPAGES_CLIENT_ID` | Teambeheer: `teams-aanvragen-teambeheer`, gelijk aan site-instelling `ImplicitGrantFlow/RegisteredClientId` en `VITE_TEAMBEHEER_CLIENT_ID` in `.env.production`. |
 | `AzureWebJobsStorage` | Opslagaccount van de Function App (nodig voor Durable Functions). |

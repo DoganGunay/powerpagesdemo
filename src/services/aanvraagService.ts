@@ -7,6 +7,8 @@ import {
 } from '../data/options'
 import { getCurrentUser, isPowerPages, displayName } from './auth'
 import { odataUrl, powerPagesFetch } from './powerPagesApi'
+import { SJABLOON_SET, resetDemoSjablonen, sjabloonService } from './sjabloonService'
+import { naarGraph } from '../data/teaminstellingen'
 import { DEMO_AANVRAGEN, DEMO_CATEGORIEEN } from '../data/demoData'
 
 export interface AanvraagService {
@@ -33,7 +35,7 @@ const KOLOMMEN = [
   'zs_teamsaanvraagid',
   'zs_nummer',
   'zs_naam',
-  'zs_typeteam',
+  '_zs_sjabloon_value',
   'zs_omschrijving',
   'zs_afdeling',
   'zs_verantwoordelijkenaam',
@@ -46,6 +48,7 @@ const KOLOMMEN = [
   'zs_status',
   'zs_beoordelingsnotitie',
   'zs_teamurl',
+  'zs_teaminstellingen',
   'zs_archiveringsreden',
   'zs_archiveringaangevraagddoor',
   'zs_afsluitwijze',
@@ -76,7 +79,7 @@ const fromRow = (r: Row): Aanvraag => ({
   id: r.zs_teamsaanvraagid as string,
   nummer: (r.zs_nummer as string) ?? undefined,
   naam: r.zs_naam as string,
-  typeTeam: r.zs_typeteam as number,
+  sjabloonId: (r._zs_sjabloon_value as string) ?? '',
   omschrijving: (r.zs_omschrijving as string) ?? undefined,
   afdeling: r.zs_afdeling as number,
   verantwoordelijke: {
@@ -91,6 +94,7 @@ const fromRow = (r: Row): Aanvraag => ({
   status: statusFromValue(r.zs_status as number),
   beoordelingsnotitie: (r.zs_beoordelingsnotitie as string) ?? undefined,
   teamUrl: (r.zs_teamurl as string) ?? undefined,
+  teaminstellingen: (r.zs_teaminstellingen as string) ?? undefined,
   archiveringsreden: (r.zs_archiveringsreden as string) ?? undefined,
   archiveringAangevraagdDoor: (r.zs_archiveringaangevraagddoor as string) ?? undefined,
   afsluitwijze: afsluitwijzeFromValue(r.zs_afsluitwijze),
@@ -110,7 +114,7 @@ const fromRow = (r: Row): Aanvraag => ({
 const toRow = (a: Partial<Aanvraag>): Row => {
   const row: Row = {}
   if (a.naam !== undefined) row.zs_naam = a.naam
-  if (a.typeTeam !== undefined) row.zs_typeteam = a.typeTeam
+  if (a.sjabloonId) row['zs_Sjabloon@odata.bind'] = `/${SJABLOON_SET}(${a.sjabloonId})`
   if (a.omschrijving !== undefined) row.zs_omschrijving = a.omschrijving
   if (a.afdeling !== undefined) row.zs_afdeling = a.afdeling
   if (a.verantwoordelijke) {
@@ -172,6 +176,7 @@ const dataverseService: AanvraagService = {
     controleerOvergang(huidig.status, status, huidig.afsluitwijze)
     const row = toRow({ status, ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}) })
     if (status === 'vrijgeven') Object.assign(row, vrijgeverVelden())
+    if (status === 'goedgekeurd' && huidig.status !== 'goedgekeurd') row.zs_teaminstellingen = await teaminstellingenVoor(huidig.sjabloonId)
     await powerPagesFetch(`/_api/${ENTITY_SET}(${id})`, { method: 'PATCH', body: JSON.stringify(row) })
   },
   async bijwerken(id, velden) {
@@ -189,7 +194,7 @@ const dataverseService: AanvraagService = {
 }
 
 const BEWERKBARE_VELDEN = [
-  'naam', 'typeTeam', 'omschrijving', 'afdeling', 'verantwoordelijke', 'thema',
+  'naam', 'sjabloonId', 'omschrijving', 'afdeling', 'verantwoordelijke', 'thema',
   'eigenaren', 'kanalen', 'beoordelingsnotitie', 'teamUrl',
 ] as const
 
@@ -222,6 +227,16 @@ function vrijgeverVelden(): Row {
   }
 }
 
+/**
+ * Bij Goedkeuren legt het portaal de Teams-instellingen van het sjabloon vast in de aanvraag. Het achtergrondproces
+ * maakt het team daarmee aan, ook als het sjabloon daarna nog verandert of wordt gedeactiveerd.
+ */
+async function teaminstellingenVoor(sjabloonId: string): Promise<string> {
+  const sjabloon = (await sjabloonService.lijst()).find((s) => s.id === sjabloonId)
+  if (!sjabloon) throw new Error('Deze aanvraag heeft geen (bestaand) type team. Kies eerst een type team en sla de aanvraag op.')
+  return JSON.stringify(naarGraph(sjabloon.instellingen))
+}
+
 function controleerOvergang(van: StatusKey, naar: StatusKey, afsluitwijze?: Afsluitwijze) {
   if (!magNaarStatus(van, naar, afsluitwijze))
     throw new Error(`Van "${statusDef(van).label}" kan een aanvraag niet naar "${statusDef(naar).label}".`)
@@ -229,7 +244,7 @@ function controleerOvergang(van: StatusKey, naar: StatusKey, afsluitwijze?: Afsl
 
 // ── Demo-opslag (lokaal) ────────────────────────────────────────────────────
 
-const STORE_KEY = 'demo-aanvragen-v3'
+const STORE_KEY = 'demo-aanvragen-v4'
 
 const load = (): Aanvraag[] => {
   const raw = localStorage.getItem(STORE_KEY)
@@ -242,6 +257,7 @@ const delay = () => new Promise((r) => setTimeout(r, 150))
 
 export const resetDemoData = () => {
   localStorage.removeItem(STORE_KEY)
+  resetDemoSjablonen()
   window.location.reload()
 }
 
@@ -318,6 +334,7 @@ const demoService: AanvraagService = {
     await demoBewaar(id, {
       status,
       ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}),
+      ...(status === 'goedgekeurd' && huidig.status !== 'goedgekeurd' ? { teaminstellingen: await teaminstellingenVoor(huidig.sjabloonId) } : {}),
       ...(status === 'vrijgeven'
         ? { vrijgegevenDoorNaam: user ? displayName(user) : undefined, vrijgegevenDoorEmail: user?.email, vrijgegevenOp: new Date().toISOString() }
         : {}),

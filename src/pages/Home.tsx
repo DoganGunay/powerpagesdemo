@@ -1,12 +1,14 @@
 import { Link } from 'react-router-dom'
 import { Icon } from '../components/Icon'
+import { useSjablonen } from '../sjablonen'
 import { StatusBadge } from '../components/StatusBadge'
-import { PROCES_STAPPEN, statusDef, TYPE_TEAM, label } from '../data/options'
+import { PROCES_STAPPEN, statusDef } from '../data/options'
 import { displayName, getCurrentUser, isInformatiebeheerder, login } from '../services/auth'
 import { formatRelatief, useAanvragen } from '../hooks'
 
 function MijnRecent() {
   const { items, loading } = useAanvragen(true)
+  const sj = useSjablonen()
   if (loading) return <div className="card"><div className="empty">Laden…</div></div>
   if (!items.length)
     return (
@@ -24,7 +26,7 @@ function MijnRecent() {
           <div>
             <div className="title">{a.naam}</div>
             <div className="meta">
-              <span>{label(TYPE_TEAM, a.typeTeam)}</span>
+              <span>{sj.naam(a.sjabloonId)}</span>
               <span>Ingediend {formatRelatief(a.aangemaaktOp)}</span>
             </div>
           </div>

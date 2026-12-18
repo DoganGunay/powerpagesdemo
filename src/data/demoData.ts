@@ -52,7 +52,7 @@ const cat = (id: string): GekozenCategorie => {
 
 export const DEMO_AANVRAGEN: Aanvraag[] = [
   maak('nieuw', 0, {
-    typeTeam: 100000000,
+    sjabloonId: 'sjabloon-project',
     naam: 'PRJ - Nieuwbouw SEH',
     omschrijving: 'Afstemming tussen bouw, medische staf en facilitair over de inrichting van de nieuwe Spoedeisende Hulp.',
     afdeling: 100000000,
@@ -63,7 +63,7 @@ export const DEMO_AANVRAGEN: Aanvraag[] = [
     ...lotte,
   }),
   maak('nieuw', 1, {
-    typeTeam: 100000001,
+    sjabloonId: 'sjabloon-kennis',
     naam: 'KEN - Wondzorg netwerk',
     omschrijving: 'Wondconsulenten en verpleegkundigen delen protocollen, casuïstiek en scholingsmateriaal.',
     afdeling: 100000009,
@@ -75,7 +75,7 @@ export const DEMO_AANVRAGEN: Aanvraag[] = [
     aanvragerEmail: 'f.elamrani@ziekenhuis-demo.nl',
   }),
   maak('inBehandeling', 2, {
-    typeTeam: 100000002,
+    sjabloonId: 'sjabloon-overleg',
     naam: 'OVL - Medicatieveiligheidscommissie',
     omschrijving: 'Maandelijks overleg van de commissie medicatieveiligheid met agenda, notulen en actielijst.',
     afdeling: 100000007,
@@ -87,7 +87,7 @@ export const DEMO_AANVRAGEN: Aanvraag[] = [
     aanvragerEmail: 'n.smit@ziekenhuis-demo.nl',
   }),
   maak('inBehandeling', 3, {
-    typeTeam: 100000003,
+    sjabloonId: 'sjabloon-samenwerking',
     naam: 'SAM - Moeder & Kind centrum',
     omschrijving: 'Samenwerking tussen verloskunde, kindergeneeskunde en kraamzorg.',
     afdeling: 100000004,
@@ -98,7 +98,7 @@ export const DEMO_AANVRAGEN: Aanvraag[] = [
     ...lotte,
   }),
   maak('goedgekeurd', 4, {
-    typeTeam: 100000000,
+    sjabloonId: 'sjabloon-project',
     naam: 'PRJ - Implementatie digitale ICU-dashboard',
     omschrijving: 'Invoering van een realtime dashboard voor bedbezetting en vitale parameters op de IC.',
     afdeling: 100000001,
@@ -110,7 +110,7 @@ export const DEMO_AANVRAGEN: Aanvraag[] = [
     aanvragerEmail: 'i.hendriks@ziekenhuis-demo.nl',
   }),
   maak('aangemaakt', 6, {
-    typeTeam: 100000001,
+    sjabloonId: 'sjabloon-kennis',
     naam: 'KEN - Echografie kennisplatform',
     omschrijving: 'Kennisdeling over echografie-technieken tussen radiologie en verloskunde.',
     afdeling: 100000005,
@@ -123,7 +123,7 @@ export const DEMO_AANVRAGEN: Aanvraag[] = [
     aanvragerEmail: 'r.meijer@ziekenhuis-demo.nl',
   }),
   maak('vrijgegeven', 10, {
-    typeTeam: 100000003,
+    sjabloonId: 'sjabloon-samenwerking',
     naam: 'SAM - Hartfalenpoli',
     omschrijving: 'Samenwerking tussen cardiologen, verpleegkundig specialisten en diëtisten.',
     afdeling: 100000002,
@@ -138,7 +138,7 @@ export const DEMO_AANVRAGEN: Aanvraag[] = [
     ...lotte,
   }),
   maak('vrijgegeven', 14, {
-    typeTeam: 100000002,
+    sjabloonId: 'sjabloon-overleg',
     naam: 'OVL - Opleidingscommissie AIOS',
     afdeling: 100000011,
     verantwoordelijke: p('Kim van Leeuwen'),
@@ -153,7 +153,7 @@ export const DEMO_AANVRAGEN: Aanvraag[] = [
     aanvragerEmail: 'k.vanleeuwen@ziekenhuis-demo.nl',
   }),
   maak('afsluitenAangevraagd', 120, {
-    typeTeam: 100000000,
+    sjabloonId: 'sjabloon-project',
     naam: 'PRJ - Implementatie spraakherkenning',
     omschrijving: 'Invoering van spraakherkenning bij het dicteren van verslagen.',
     afdeling: 100000005,
@@ -169,7 +169,7 @@ export const DEMO_AANVRAGEN: Aanvraag[] = [
     ...lotte,
   }),
   maak('gearchiveerd', 300, {
-    typeTeam: 100000000,
+    sjabloonId: 'sjabloon-project',
     naam: 'PRJ - Verhuizing poliklinieken',
     afdeling: 100000012,
     verantwoordelijke: p('Lotte de Vries'),
@@ -185,7 +185,7 @@ export const DEMO_AANVRAGEN: Aanvraag[] = [
     ...lotte,
   }),
   maak('afsluitenAangevraagd', 40, {
-    typeTeam: 100000002,
+    sjabloonId: 'sjabloon-overleg',
     naam: 'OVL - Werkgroep kerstdiner',
     afdeling: 100000012,
     verantwoordelijke: p('Jesse Brouwer'),
@@ -201,7 +201,7 @@ export const DEMO_AANVRAGEN: Aanvraag[] = [
     ...lotte,
   }),
   maak('afgewezen', 8, {
-    typeTeam: 100000001,
+    sjabloonId: 'sjabloon-kennis',
     naam: 'Lab',
     omschrijving: 'Team voor het lab.',
     afdeling: 100000006,

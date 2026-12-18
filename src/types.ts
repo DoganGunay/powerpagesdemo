@@ -62,7 +62,8 @@ export interface Kanaal {
 export interface Aanvraag {
   id: string
   nummer?: string
-  typeTeam: number
+  /** Type team: verwijzing naar het sjabloon (zs_teamsjabloon). */
+  sjabloonId: string
   naam: string
   omschrijving?: string
   afdeling: number
@@ -71,6 +72,8 @@ export interface Aanvraag {
   eigenaren: Persoon[]
   kanalen: Kanaal[]
   status: StatusKey
+  /** Teams-instellingen van het sjabloon, vastgelegd bij Goedkeuren (JSON in de vorm van Microsoft Graph). */
+  teaminstellingen?: string
   beoordelingsnotitie?: string
   teamUrl?: string
   /** Toelichting die de eigenaar gaf bij Team afsluiten (kolom zs_archiveringsreden). */
@@ -94,7 +97,7 @@ export interface Aanvraag {
 
 export type NieuweAanvraag = Pick<
   Aanvraag,
-  'typeTeam' | 'naam' | 'omschrijving' | 'afdeling' | 'verantwoordelijke' | 'thema' | 'eigenaren' | 'kanalen'
+  'sjabloonId' | 'naam' | 'omschrijving' | 'afdeling' | 'verantwoordelijke' | 'thema' | 'eigenaren' | 'kanalen'
 >
 
 /** Een team waarvan de aangemelde gebruiker eigenaar of verantwoordelijke is (koppeltabel zs_teameigenaar). */
@@ -105,3 +108,47 @@ export interface MijnTeam {
   /** Wanneer deze gebruiker voor het laatst om afsluiten vroeg. */
   archiveringAangevraagdOp?: string
 }
+
+// ── Sjablonen (type team) ───────────────────────────────────────────────────
+
+export type Zichtbaarheid = 'prive' | 'openbaar'
+export type GiphyFilter = 'gemiddeld' | 'streng'
+
+/** De Teams-instellingen van een sjabloon. Komen overeen met memberSettings, guestSettings enz. in Microsoft Graph. */
+export interface Teaminstellingen {
+  zichtbaarheid: Zichtbaarheid
+  ledenKanalenBeheren: boolean
+  ledenPrivekanalen: boolean
+  ledenKanalenVerwijderen: boolean
+  ledenApps: boolean
+  ledenTabbladen: boolean
+  ledenConnectors: boolean
+  gastenKanalenBeheren: boolean
+  gastenKanalenVerwijderen: boolean
+  berichtenBewerken: boolean
+  berichtenVerwijderen: boolean
+  eigenaarBerichtenVerwijderen: boolean
+  teamVermeldingen: boolean
+  kanaalVermeldingen: boolean
+  giphy: boolean
+  giphyFilter: GiphyFilter
+  stickers: boolean
+  aangepasteMemes: boolean
+}
+
+export type Schakelaar = Exclude<keyof Teaminstellingen, 'zichtbaarheid' | 'giphyFilter'>
+
+/** Een type team (tabel zs_teamsjabloon), beheerd door informatiebeheerders onder Instellingen. */
+export interface Teamsjabloon {
+  id: string
+  naam: string
+  omschrijving?: string
+  /** Voorvoegsel van de teamnaam volgens de naamconventie, bijvoorbeeld PRJ. */
+  voorvoegsel: string
+  icoon: string
+  volgorde: number
+  actief: boolean
+  instellingen: Teaminstellingen
+}
+
+export type NieuwSjabloon = Omit<Teamsjabloon, 'id'>

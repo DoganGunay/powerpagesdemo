@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Icon, TYPE_ICON } from '../components/Icon'
-import { AFDELINGEN, TYPE_TEAM, label } from '../data/options'
+import { Icon } from '../components/Icon'
+import { useSjablonen } from '../sjablonen'
+import { AFDELINGEN, label } from '../data/options'
 import { formatDatum, useAanvragen } from '../hooks'
 
 /**
@@ -15,6 +16,7 @@ const WEERGAVE = {
 } as const
 export default function Vrijgegeven() {
   const { items, loading, error, refresh } = useAanvragen(false)
+  const sj = useSjablonen()
   const [zoek, setZoek] = useState('')
   const [afdeling, setAfdeling] = useState('')
   const [status, setStatus] = useState<keyof typeof WEERGAVE>('vrijgegeven')
@@ -69,13 +71,13 @@ export default function Vrijgegeven() {
           <div key={a.id} className="req-row">
             <div className="row" style={{ flexWrap: 'nowrap', gap: 14 }}>
               <span className="choice" style={{ padding: 0, border: 0, background: 'none' }}>
-                <span className="ico"><Icon name={TYPE_ICON[a.typeTeam]} /></span>
+                <span className="ico"><Icon name={sj.icoon(a.sjabloonId)} /></span>
               </span>
               <div>
                 <Link className="title" to={`/aanvragen/${a.id}`}>{a.naam}</Link>
                 <div className="meta">
                   <span>{a.nummer}</span>
-                  <span>{label(TYPE_TEAM, a.typeTeam)}</span>
+                  <span>{sj.naam(a.sjabloonId)}</span>
                   <span>{label(AFDELINGEN, a.afdeling)}</span>
                   {a.verantwoordelijke?.naam && <span>Verantwoordelijke {a.verantwoordelijke.naam}</span>}
                   <span>{status === 'vrijgegeven' ? `Vrijgegeven ${formatDatum(a.vrijgegevenOp ?? a.gewijzigdOp)}${a.vrijgegevenDoorNaam ? ` door ${a.vrijgegevenDoorNaam}` : ''}` : status === 'gearchiveerd' ? `Gearchiveerd ${formatDatum(a.gewijzigdOp)}` : `Verwijderd ${formatDatum(a.gewijzigdOp)}`}</span>

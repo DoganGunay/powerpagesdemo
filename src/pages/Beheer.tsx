@@ -1,8 +1,9 @@
 import { useMemo, useState, type DragEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { Icon, TYPE_ICON } from '../components/Icon'
+import { Icon } from '../components/Icon'
+import { useSjablonen } from '../sjablonen'
 import {
-  AFDELINGEN, AFSLUIT_KOLOMMEN, BORD_KOLOMMEN, STATUS_OVERGANGEN, TYPE_TEAM, isAfsluitAfwijzing, kiesbareStatussen, label, langsteTermijn,
+  AFDELINGEN, AFSLUIT_KOLOMMEN, BORD_KOLOMMEN, STATUS_OVERGANGEN, isAfsluitAfwijzing, kiesbareStatussen, label, langsteTermijn,
   magNaarStatus, statusDef, verwijderreden,
 } from '../data/options'
 import { aanvraagService } from '../services/aanvraagService'
@@ -14,6 +15,7 @@ const KOLOMMEN: StatusKey[] = [...BORD_KOLOMMEN, 'afgewezen']
 
 export default function Beheer() {
   const { items, setItems, loading, error, refresh } = useAanvragen(false)
+  const sj = useSjablonen()
   const [zoek, setZoek] = useState('')
   const [type, setType] = useState('')
   const [afdeling, setAfdeling] = useState('')
@@ -28,7 +30,7 @@ export default function Beheer() {
       items.filter(
         (a) =>
           (!zoek || `${a.naam} ${a.nummer} ${a.aanvragerNaam}`.toLowerCase().includes(zoek.toLowerCase())) &&
-          (!type || a.typeTeam === Number(type)) &&
+          (!type || a.sjabloonId === type) &&
           (!afdeling || a.afdeling === Number(afdeling)),
       ),
     [items, zoek, type, afdeling],
@@ -164,7 +166,7 @@ export default function Beheer() {
         <label className="sr-only" htmlFor="ftype">Type team</label>
         <select id="ftype" className="select" value={type} onChange={(e) => setType(e.target.value)}>
           <option value="">Alle typen</option>
-          {TYPE_TEAM.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          {sj.sjablonen.map((o) => <option key={o.id} value={o.id}>{o.naam}{o.actief ? '' : ' (inactief)'}</option>)}
         </select>
         <label className="sr-only" htmlFor="fafd">Afdeling</label>
         <select id="fafd" className="select" value={afdeling} onChange={(e) => setAfdeling(e.target.value)}>
@@ -239,16 +241,17 @@ function KanbanKaart({
   onDragEnd: () => void
   onStatus: (s: StatusKey) => void
 }) {
+  const sj = useSjablonen()
   return (
     <article className={`kcard ${dragging ? 'dragging' : ''}`} draggable={STATUS_OVERGANGEN[a.status].length > 0} onDragStart={onDragStart} onDragEnd={onDragEnd}>
       <div className="row" style={{ gap: 6 }}>
         <span className="k-num">{a.nummer}</span>
         <span className="spacer" />
-        <span className="muted" title={label(TYPE_TEAM, a.typeTeam)}><Icon name={TYPE_ICON[a.typeTeam]} size={16} /></span>
+        <span className="muted" title={sj.naam(a.sjabloonId)}><Icon name={sj.icoon(a.sjabloonId)} size={16} /></span>
       </div>
       <Link className="k-title" to={`/aanvragen/${a.id}`} draggable={false}>{a.naam}</Link>
       <div className="k-meta">
-        <span className="tag">{label(TYPE_TEAM, a.typeTeam)}</span>
+        <span className="tag">{sj.naam(a.sjabloonId)}</span>
         <span className="tag">{label(AFDELINGEN, a.afdeling)}</span>
       </div>
       {a.status === 'goedgekeurd' && (

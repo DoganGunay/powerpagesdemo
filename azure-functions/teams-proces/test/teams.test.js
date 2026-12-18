@@ -96,6 +96,33 @@ test('startTeam stuurt één eigenaar mee en geeft de operatie terug', async () 
   assert.ok(post.description.includes(`[aanvraag:${ID}]`))
 })
 
+test('startTeam zet de Teams-instellingen van het sjabloon', async () => {
+  const aanroepen = nepGraph([
+    ['GET', /^\/groups\?/, () => [200, { value: [] }]],
+    ['POST', /^\/teams$/, () => [202, undefined, { Location: "/teams('T1')/operations('O1')" }]],
+  ])
+  const instellingen = {
+    visibility: 'public',
+    memberSettings: { allowCreateUpdateChannels: false, allowDeleteChannels: false, onbekend: true },
+    guestSettings: { allowCreateUpdateChannels: 'ja' },
+    funSettings: { allowGiphy: true, giphyContentRating: 'strict' },
+    rommel: { x: 1 },
+  }
+  await stappen.startTeam({ aanvraag: leesAanvraag(rij({ zs_teaminstellingen: JSON.stringify(instellingen) })), eigenaar: { entraId: E1 } })
+  const post = aanroepen.find((a) => a.methode === 'POST').body
+  assert.equal(post.visibility, 'public')
+  assert.deepEqual(post.memberSettings, { allowCreateUpdateChannels: false, allowDeleteChannels: false })
+  assert.equal(post.guestSettings, undefined)
+  assert.deepEqual(post.funSettings, { allowGiphy: true, giphyContentRating: 'strict' })
+  assert.equal(post.rommel, undefined)
+})
+
+test('leesAanvraag weigert ongeldige teaminstellingen en laat lege weg', () => {
+  assert.throws(() => leesAanvraag(rij({ zs_teaminstellingen: '{kapot' })), /zs_teaminstellingen/)
+  assert.equal(leesAanvraag(rij({ zs_teaminstellingen: null })).teaminstellingen, undefined)
+  assert.equal(leesAanvraag(rij({ zs_teaminstellingen: '{}' })).teaminstellingen, undefined)
+})
+
 test('startTeam hergebruikt het eigen team en weigert een vreemd team met dezelfde naam', async () => {
   nepGraph([['GET', /^\/groups\?/, () => [200, { value: [{ id: 'G1', description: `x (Teams-aanvraag TA-0007) [aanvraag:${ID}]`, resourceProvisioningOptions: ['Team'] }] }]]])
   assert.deepEqual(await stappen.startTeam({ aanvraag: leesAanvraag(rij()), eigenaar: { entraId: E1 } }), { teamId: 'G1' })
