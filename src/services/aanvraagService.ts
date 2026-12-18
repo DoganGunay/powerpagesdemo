@@ -47,6 +47,9 @@ const KOLOMMEN = [
   'zs_archiveringaangevraagddoor',
   'zs_aanvragernaam',
   'zs_aanvrageremail',
+  'zs_vrijgegevendoornaam',
+  'zs_vrijgegevendooremail',
+  'zs_vrijgegevenop',
   'createdon',
   'modifiedon',
 ]
@@ -84,6 +87,9 @@ const fromRow = (r: Row): Aanvraag => ({
   archiveringAangevraagdDoor: (r.zs_archiveringaangevraagddoor as string) ?? undefined,
   aanvragerNaam: (r.zs_aanvragernaam as string) ?? undefined,
   aanvragerEmail: (r.zs_aanvrageremail as string) ?? undefined,
+  vrijgegevenDoorNaam: (r.zs_vrijgegevendoornaam as string) ?? undefined,
+  vrijgegevenDoorEmail: (r.zs_vrijgegevendooremail as string) ?? undefined,
+  vrijgegevenOp: (r.zs_vrijgegevenop as string) ?? undefined,
   aangemaaktOp: r.createdon as string,
   gewijzigdOp: r.modifiedon as string,
 })
@@ -151,10 +157,9 @@ const dataverseService: AanvraagService = {
     const huidig = await dataverseService.ophalen(id)
     if (!huidig) throw new Error('Aanvraag niet gevonden')
     controleerOvergang(huidig.status, status)
-    await powerPagesFetch(`/_api/${ENTITY_SET}(${id})`, {
-      method: 'PATCH',
-      body: JSON.stringify(toRow({ status, ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}) })),
-    })
+    const row = toRow({ status, ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}) })
+    if (status === 'vrijgeven') Object.assign(row, vrijgeverVelden())
+    await powerPagesFetch(`/_api/${ENTITY_SET}(${id})`, { method: 'PATCH', body: JSON.stringify(row) })
   },
   async bijwerken(id, velden) {
     const { status: _status, ...rest } = velden
@@ -189,6 +194,20 @@ function gewijzigdeVelden(huidig: Aanvraag, velden: Partial<Aanvraag>): Partial<
 
 const vergelijkbarePersoon = (p?: Aanvraag['verantwoordelijke']) =>
   p ? { id: p.id ?? null, naam: p.naam ?? '', email: p.email ?? '', entraId: p.entraId ?? null } : null
+
+/**
+ * Legt vast wie de aanvraag vrijgeeft. Dat is de ingelogde informatiebeheerder op het moment van Vrijgeven;
+ * de Logic App zet daarna alleen nog de status op Vrijgegeven. (Gewijzigd door in Dataverse helpt hier niet:
+ * alle portaalwijzigingen staan daar op naam van het portaal.)
+ */
+function vrijgeverVelden(): Row {
+  const user = getCurrentUser()
+  return {
+    zs_vrijgegevendoornaam: user ? displayName(user) : null,
+    zs_vrijgegevendooremail: user ? (user.email ?? user.userName ?? null) : null,
+    zs_vrijgegevenop: new Date().toISOString(),
+  }
+}
 
 function controleerOvergang(van: StatusKey, naar: StatusKey) {
   if (!magNaarStatus(van, naar))
@@ -275,7 +294,14 @@ const demoService: AanvraagService = {
     const huidig = load().find((a) => a.id === id)
     if (!huidig) throw new Error('Aanvraag niet gevonden')
     controleerOvergang(huidig.status, status)
-    await demoBewaar(id, { status, ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}) })
+    const user = getCurrentUser()
+    await demoBewaar(id, {
+      status,
+      ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}),
+      ...(status === 'vrijgeven'
+        ? { vrijgegevenDoorNaam: user ? displayName(user) : undefined, vrijgegevenDoorEmail: user?.email, vrijgegevenOp: new Date().toISOString() }
+        : {}),
+    })
     if (status === 'goedgekeurd' || status === 'vrijgeven' || status === 'archiveren') simuleerAchtergrondproces(id)
   },
   async bijwerken(id, velden) {

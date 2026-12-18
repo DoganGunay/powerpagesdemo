@@ -6,7 +6,7 @@ import { StatusBadge } from '../components/StatusBadge'
 import { ACHTERGROND_BEZIG, AFDELINGEN, ARCHIEF_STAPPEN, PROCES_STAPPEN, TEAM_STATUSSEN, THEMAS, TYPE_TEAM, isArchiefAfwijzing, isArchiefStatus, isBewerkbaar, kiesbareStatussen, label, statusDef } from '../data/options'
 import { aanvraagService } from '../services/aanvraagService'
 import { getCurrentUser, isInformatiebeheerder } from '../services/auth'
-import { formatDatum, useVerversTijdensAanmaken } from '../hooks'
+import { formatDatum, formatDatumTijd, useVerversTijdensAanmaken } from '../hooks'
 import type { Aanvraag, StatusKey } from '../types'
 
 function Tijdlijn({ status }: { status: StatusKey }) {
@@ -281,6 +281,12 @@ export default function AanvraagDetail() {
               {a.status === 'goedgekeurd' && <span className="processing"><span className="spinner" /> Team wordt aangemaakt…</span>}
               {a.status === 'vrijgeven' && <span className="processing"><span className="spinner" /> Eigenaren worden toegevoegd…</span>}
               {a.status === 'archiveren' && <span className="processing"><span className="spinner" /> Team wordt gearchiveerd…</span>}
+              {a.vrijgegevenDoorNaam && (a.status === 'vrijgeven' || a.status === 'vrijgegeven') && (
+                <p className="muted small" style={{ margin: '8px 0 0' }}>
+                  Vrijgegeven door <strong>{a.vrijgegevenDoorNaam}</strong>
+                  {a.vrijgegevenOp && ` op ${formatDatumTijd(a.vrijgegevenOp)}`}
+                </p>
+              )}
               {a.teamUrl && (TEAM_STATUSSEN.includes(a.status) || (beheerder && (a.status === 'aangemaakt' || a.status === 'vrijgeven'))) && (
                 <a className="btn btn-teams" href={a.teamUrl} target="_blank" rel="noreferrer" style={{ marginTop: 8, width: '100%' }}>
                   <Icon name="teams" /> Openen in Teams

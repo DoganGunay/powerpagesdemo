@@ -51,6 +51,9 @@ export function useVerversTijdensAanmaken(actief: boolean, ververs: () => void) 
 export const formatDatum = (iso: string) =>
   new Date(iso).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' })
 
+export const formatDatumTijd = (iso: string) =>
+  new Date(iso).toLocaleString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
 export const formatRelatief = (iso: string) => {
   const diff = Math.round((Date.now() - new Date(iso).getTime()) / 86400000)
   if (diff <= 0) return 'vandaag'
