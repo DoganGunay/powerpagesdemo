@@ -265,6 +265,20 @@ const EIGENAAR_KOLOMMEN = [
   jaNee('zs_Bevestigd', 'Bevestiging gegeven'),
 ]
 
+/**
+ * Logboek van het scherm Teambeheer: elke wijziging die een informatiebeheerder via de Function aan een team doet.
+ * Nodig omdat Entra alleen de Function als uitvoerder ziet. Alleen de Function schrijft en leest hier.
+ */
+const LOG_TABLE = 'zs_teambeheerlog'
+const LOG_KOLOMMEN = [
+  text('zs_TeamId', 'Team-id', 100),
+  text('zs_TeamNaam', 'Teamnaam', 256),
+  text('zs_Actie', 'Actie', 100),
+  memo('zs_Details', 'Details', 4000),
+  text('zs_UitgevoerdDoorNaam', 'Uitgevoerd door', 200),
+  text('zs_UitgevoerdDoorEmail', 'Uitgevoerd door (e-mail)', 200),
+]
+
 // Direct na het aanmaken van een tabel geeft Dataverse soms een algemene fout (0x80040216). Opnieuw proberen
 // helpt meestal; lukt een automatisch nummer daarna nog niet, dan maken we de kolom zonder nummering aan.
 async function maakKolom(kolom, tabel = TABLE) {
@@ -403,6 +417,7 @@ async function main() {
 
   await maakEigenaarTabel()
   await maakCategorieTabel()
+  await maakLogTabel()
 
   await call('POST', 'PublishAllXml', {})
   const def = await call('GET', `EntityDefinitions(LogicalName='${TABLE}')?$select=EntitySetName`)
@@ -510,6 +525,40 @@ async function maakCategorieTabel() {
     console.log(`    + categorie ${c.naam} (${c.jaren} jaar)`)
   }
   if (set !== 'zs_informatiecategories') console.log(`Let op: entity set is ${set}; pas CATEGORIE_SET aan in de portaalcode.`)
+}
+
+async function maakLogTabel() {
+  const bestaand = await call('GET', `EntityDefinitions(LogicalName='${LOG_TABLE}')?$select=LogicalName`)
+  if (!bestaand) {
+    console.log(`Tabel ${LOG_TABLE} aanmaken…`)
+    await call('POST', 'EntityDefinitions', {
+      '@odata.type': 'Microsoft.Dynamics.CRM.EntityMetadata',
+      SchemaName: 'zs_TeambeheerLog',
+      DisplayName: lbl('Teambeheerlog'),
+      DisplayCollectionName: lbl('Teambeheerlogboek'),
+      Description: lbl('Wijzigingen die informatiebeheerders via het scherm Teambeheer aan teams hebben gedaan'),
+      OwnershipType: 'OrganizationOwned',
+      HasActivities: false,
+      HasNotes: false,
+      IsActivity: false,
+      Attributes: [{ ...text('zs_Naam', 'Omschrijving', 200, 'ApplicationRequired'), IsPrimaryName: true }],
+    })
+  } else {
+    console.log(`Tabel ${LOG_TABLE} bestaat al.`)
+  }
+  for (const kolom of LOG_KOLOMMEN) {
+    const logical = kolom.SchemaName.toLowerCase()
+    const exists = await call('GET', `EntityDefinitions(LogicalName='${LOG_TABLE}')/Attributes(LogicalName='${logical}')?$select=LogicalName`)
+    if (exists) {
+      console.log(`  = ${logical}`)
+      continue
+    }
+    await maakKolom(kolom, LOG_TABLE)
+    console.log(`  + ${logical}`)
+  }
+  await call('POST', 'PublishAllXml', {})
+  const { EntitySetName: set } = await call('GET', `EntityDefinitions(LogicalName='${LOG_TABLE}')?$select=EntitySetName`)
+  if (set !== 'zs_teambeheerlogs') console.log(`Let op: entity set is ${set}; pas LOG_SET aan in azure-functions/teams-proces/src/lib/teambeheer.js.`)
 }
 
 main().catch((e) => {

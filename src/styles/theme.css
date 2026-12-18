@@ -434,3 +434,10 @@ main { padding-block: 32px 64px; }
   font-family: inherit;
   color: #555;
 }
+
+/* ── Teambeheer ─────────────────────────── */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 16px 0 12px; overflow-x: auto; }
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 14px; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.tabs button:hover { color: var(--ink); }
+.tabs button.active { color: var(--primary); border-bottom-color: var(--primary); }
+.tabs button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
