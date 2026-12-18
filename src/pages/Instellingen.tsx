@@ -60,14 +60,14 @@ export default function Instellingen() {
   const verschuif = (s: Teamsjabloon, richting: -1 | 1) => {
     const lijst = sj.sjablonen
     const i = lijst.findIndex((x) => x.id === s.id)
-    const buur = lijst[i + richting]
-    if (!buur) return
-    // Volgorde opnieuw nummeren, zodat ook gelijke waarden netjes wisselen.
-    const a = { ...s, volgorde: (i + richting + 1) * 10 }
-    const b = { ...buur, volgorde: (i + 1) * 10 }
+    if (!lijst[i + richting]) return
+    // De hele lijst opnieuw nummeren (10, 20, …): na verwijderen kunnen er gaten of gelijke waarden zijn, en dan zou
+    // alleen het paar nummeren kunnen botsen met een ander sjabloon. Alleen gewijzigde sjablonen worden opgeslagen.
+    const nieuw = [...lijst]
+    ;[nieuw[i], nieuw[i + richting]] = [nieuw[i + richting], nieuw[i]]
+    const gewijzigd = nieuw.map((x, n) => ({ ...x, volgorde: (n + 1) * 10 })).filter((x) => x.volgorde !== lijst.find((o) => o.id === x.id)!.volgorde)
     doe(`volgorde-${s.id}`, async () => {
-      await sjabloonService.opslaan(a)
-      await sjabloonService.opslaan(b)
+      for (const x of gewijzigd) await sjabloonService.opslaan(x)
     }, 'Volgorde aangepast.')
   }
 
