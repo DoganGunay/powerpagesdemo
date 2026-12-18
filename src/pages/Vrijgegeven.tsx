@@ -16,7 +16,7 @@ export default function Vrijgegeven() {
         .filter((a) => a.status === 'vrijgegeven')
         .filter(
           (a) =>
-            (!zoek || `${a.naam} ${a.nummer} ${a.aanvragerNaam} ${a.verantwoordelijke?.naam ?? ''}`.toLowerCase().includes(zoek.toLowerCase())) &&
+            (!zoek || `${a.naam} ${a.nummer} ${a.aanvragerNaam} ${a.verantwoordelijke?.naam ?? ''} ${a.vrijgegevenDoorNaam ?? ''}`.toLowerCase().includes(zoek.toLowerCase())) &&
             (!afdeling || a.afdeling === Number(afdeling)),
         )
         .sort((x, y) => y.gewijzigdOp.localeCompare(x.gewijzigdOp)),
@@ -35,7 +35,7 @@ export default function Vrijgegeven() {
 
       <div className="board-toolbar">
         <label className="sr-only" htmlFor="vzoek">Zoeken</label>
-        <input id="vzoek" className="input" placeholder="Zoek op naam, nummer, aanvrager of verantwoordelijke" value={zoek} onChange={(e) => setZoek(e.target.value)} style={{ minWidth: 280 }} />
+        <input id="vzoek" className="input" placeholder="Zoek op naam, nummer, aanvrager, verantwoordelijke of vrijgever" value={zoek} onChange={(e) => setZoek(e.target.value)} style={{ minWidth: 280 }} />
         <label className="sr-only" htmlFor="vafd">Afdeling</label>
         <select id="vafd" className="select" value={afdeling} onChange={(e) => setAfdeling(e.target.value)}>
           <option value="">Alle afdelingen</option>
@@ -63,7 +63,7 @@ export default function Vrijgegeven() {
                   <span>{label(TYPE_TEAM, a.typeTeam)}</span>
                   <span>{label(AFDELINGEN, a.afdeling)}</span>
                   {a.verantwoordelijke?.naam && <span>Verantwoordelijke {a.verantwoordelijke.naam}</span>}
-                  <span>Vrijgegeven {formatDatum(a.gewijzigdOp)}</span>
+                  <span>Vrijgegeven {formatDatum(a.vrijgegevenOp ?? a.gewijzigdOp)}{a.vrijgegevenDoorNaam && ` door ${a.vrijgegevenDoorNaam}`}</span>
                 </div>
               </div>
             </div>
