@@ -5,6 +5,8 @@
 //   zij het kunnen controleren voordat de aanvragers erbij kunnen.
 // Vrijgeven (status Vrijgeven, daarna zet de Logic App Vrijgegeven): de eigenaren uit de aanvraag worden eigenaar van het team en van
 //   alle privékanalen.
+// Archiveren en verwijderen: zie onderaan.
+import { bewarenTot, langsteTermijn } from './aanvraag.js'
 
 export const ACTIVITEITEN = {
   bepaalInformatiebeheerders: 'teams-bepaalInformatiebeheerders',
@@ -18,6 +20,8 @@ export const ACTIVITEITEN = {
   teamGegevens: 'teams-teamGegevens',
   archiveerTeam: 'teams-archiveerTeam',
   registreerTeamEigenaren: 'teams-registreerTeamEigenaren',
+  bepaalBewaartermijn: 'teams-bepaalBewaartermijn',
+  verwijderTeam: 'teams-verwijderTeam',
 }
 
 /** Graph vraagt om minstens 30 seconden tussen controles van een teamsAsyncOperation. */
@@ -191,7 +195,9 @@ export const maakVrijgeefOrchestratie = (retry) =>
 
 /**
  * Archiveren (status Archiveren, daarna zet de Logic App Gearchiveerd): het team wordt in Teams gearchiveerd.
- * Uitvoer: { gelukt, teamId, waarschuwingen: string[], fout?, samenvatting }
+ * Daarna bepalen we de bewaartermijn: de langste termijn van de informatiecategorieën die de eigenaar koos.
+ * Bewaren tot = het moment van archiveren plus die termijn (context.df.currentUtcDateTime: deterministisch).
+ * Uitvoer: { gelukt, teamId, bewarenTot?, bewaartermijnJaren?, waarschuwingen: string[], fout?, samenvatting }
  */
 export const maakArchiveerOrchestratie = (retry) =>
   function* teamsArchiveren(context) {
@@ -210,16 +216,69 @@ export const maakArchiveerOrchestratie = (retry) =>
         if (stand.status === 'succeeded') break
         if (stand.status === 'failed') throw new Error(`Teams meldt dat het archiveren is mislukt: ${stand.fout ?? 'onbekende fout'}`)
       }
+
+      // Na het archiveren (nieuwe activity achteraan, zodat lopende orchestraties gewoon kunnen hervatten).
+      const gekozen = aanvraag.afsluiting?.categorieen ?? []
+      let termijn
+      if (gekozen.length) {
+        zet('Bewaartermijn bepalen')
+        let categorieen = gekozen
+        try {
+          const t = yield doe('bepaalBewaartermijn', gekozen)
+          categorieen = t.categorieen
+          if (t.nietGevonden.length) waarschuwingen.push(`Categorie niet meer gevonden, termijn van de aanvraag gebruikt: ${t.nietGevonden.join(', ')}`)
+        } catch (e) {
+          waarschuwingen.push(`Actuele bewaartermijnen niet opgehaald, termijnen uit de aanvraag gebruikt: ${foutTekst(e)}`)
+        }
+        const jaren = langsteTermijn(categorieen)
+        termijn = { bewaartermijnJaren: jaren, bewarenTot: bewarenTot(context.df.currentUtcDateTime, jaren) }
+      } else {
+        waarschuwingen.push('Geen informatiecategorieën opgegeven; Bewaren tot is niet bepaald.')
+      }
+
       zet('Klaar')
       return {
         gelukt: true,
         teamId,
+        ...termijn,
         waarschuwingen,
-        samenvatting: samenvatting('Team gearchiveerd. Leden kunnen het nog lezen, maar er niets meer in plaatsen of wijzigen.', waarschuwingen),
+        samenvatting: samenvatting(
+          `Team gearchiveerd. Leden kunnen het nog lezen, maar er niets meer in plaatsen of wijzigen.${termijn ? ` Bewaren tot ${termijn.bewarenTot} (${termijn.bewaartermijnJaren} jaar).` : ''}`,
+          waarschuwingen,
+        ),
       }
     } catch (e) {
       const fout = foutTekst(e)
       zet('Mislukt')
       return { gelukt: false, teamId, waarschuwingen, fout, samenvatting: samenvatting(`Archiveren is mislukt: ${fout}`, waarschuwingen) }
+    }
+  }
+
+/**
+ * Verwijderen (status Verwijderen, daarna zet de Logic App Verwijderd): de Microsoft 365-groep van het team wordt
+ * verwijderd, met alle inhoud. leesAanvraag heeft al gecontroleerd dat de eigenaar dit vroeg en bevestigde.
+ * Uitvoer: { gelukt, teamId, waarschuwingen: string[], fout?, samenvatting }
+ */
+export const maakVerwijderOrchestratie = (retry) =>
+  function* teamsVerwijderen(context) {
+    const aanvraag = context.df.getInput()
+    const { doe, zet } = hulp(context, retry)
+    const { teamId, aanvraagId } = aanvraag
+    const waarschuwingen = []
+    try {
+      zet('Team verwijderen')
+      const r = yield doe('verwijderTeam', { teamId, aanvraagId })
+      if (r.alWeg) waarschuwingen.push('Het team bestond al niet meer.')
+      zet('Klaar')
+      return {
+        gelukt: true,
+        teamId,
+        waarschuwingen,
+        samenvatting: samenvatting('Team verwijderd. Een beheerder kan de groep tot 30 dagen na nu herstellen in het Entra-beheercentrum.', waarschuwingen),
+      }
+    } catch (e) {
+      const fout = foutTekst(e)
+      zet('Mislukt')
+      return { gelukt: false, teamId, waarschuwingen, fout, samenvatting: samenvatting(`Verwijderen is mislukt: ${fout}`, waarschuwingen) }
     }
   }

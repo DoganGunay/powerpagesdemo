@@ -1,4 +1,4 @@
-description: Velden die de SPA via de Web API mag lezen en schrijven. Naam en e-mail ontbreken bewust, en de lookups staan er alleen als _value in (zonder navigatienaam zijn ze niet te wijzigen). Zo kan een eigenaar alleen de archiveringsaanvraag invullen.
+description: Velden die de SPA via de Web API mag lezen en schrijven. Naam en e-mail ontbreken bewust, en de lookups staan er alleen als _value in (zonder navigatienaam zijn ze niet te wijzigen). Zo kan een eigenaar alleen zijn verzoek om het team af te sluiten invullen.
 id: 7ce5f891-8867-45eb-8549-152a5166e22f
 name: Webapi/zs_teameigenaar/fields
-value: "zs_teameigenaarid,_zs_aanvraag_value,_zs_contact_value,zs_archiveringsreden,zs_archiveringaangevraagdop,modifiedon"
+value: "zs_teameigenaarid,_zs_aanvraag_value,_zs_contact_value,zs_archiveringsreden,zs_archiveringaangevraagdop,zs_afsluitwijze,zs_verwijderreden,zs_informatiecategorieen,zs_bevestigd,modifiedon"

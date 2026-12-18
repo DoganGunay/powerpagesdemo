@@ -5,7 +5,10 @@
 //   POST /api/teams-vrijgeven  status Vrijgeven: de eigenaren uit de aanvraag toevoegen aan het team
 //                              en aan alle privékanalen, en ze vastleggen in zs_teameigenaar (Mijn teams).
 //                              Daarna zet de Logic App de status op Vrijgegeven.
-//   POST /api/teams-archiveren status Archiveren: het team archiveren. Daarna zet de Logic App Gearchiveerd.
+//   POST /api/teams-archiveren status Archiveren: het team archiveren en Bewaren tot bepalen uit de gekozen
+//                              informatiecategorieën. Daarna zet de Logic App Gearchiveerd en zs_bewarentot.
+//   POST /api/teams-verwijderen status Verwijderen: de Microsoft 365-groep van het team verwijderen, alleen als
+//                              de eigenaar daarom vroeg en het bevestigde. Daarna zet de Logic App Verwijderd.
 //   timer teameigenaren-bijwerken (elke 5 minuten): legt voor alle bestaande teams de eigenaren vast in
 //                              zs_teameigenaar en koppelt ze aan hun contactpersoon zodra die bestaat.
 //
@@ -24,10 +27,17 @@ import {
   STATUS_GOEDGEKEURD,
   STATUS_VRIJGEVEN,
   STATUS_ARCHIVEREN,
+  STATUS_VERWIJDEREN,
   STATUSSEN_MET_EIGENAREN,
   teamEigenaren,
 } from '../lib/aanvraag.js'
-import { maakAanmaakOrchestratie, maakVrijgeefOrchestratie, maakArchiveerOrchestratie, ACTIVITEITEN } from '../lib/orchestratie.js'
+import {
+  maakAanmaakOrchestratie,
+  maakVrijgeefOrchestratie,
+  maakArchiveerOrchestratie,
+  maakVerwijderOrchestratie,
+  ACTIVITEITEN,
+} from '../lib/orchestratie.js'
 import * as stappen from '../lib/stappen.js'
 import { haalAanvragenMetStatus, registreerEigenaren, instellingen } from '../lib/dataverse.js'
 
@@ -96,7 +106,14 @@ proces({
   naam: 'teams-archiveren',
   orchestrator: 'teamsArchiverenOrchestrator',
   maakOrchestratie: maakArchiveerOrchestratie,
-  opties: { status: STATUS_ARCHIVEREN, teamVerplicht: true, eigenarenVerplicht: false },
+  opties: { status: STATUS_ARCHIVEREN, teamVerplicht: true, eigenarenVerplicht: false, afsluitwijze: 'archiveren' },
+})
+
+proces({
+  naam: 'teams-verwijderen',
+  orchestrator: 'teamsVerwijderenOrchestrator',
+  maakOrchestratie: maakVerwijderOrchestratie,
+  opties: { status: STATUS_VERWIJDEREN, teamVerplicht: true, eigenarenVerplicht: false, afsluitwijze: 'verwijderen' },
 })
 
 // Vangnet voor Mijn teams: een eigenaar die zich na het vrijgeven voor het eerst aanmeldt, krijgt pas dan een

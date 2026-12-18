@@ -1,0 +1,4 @@
+description: Velden van informatiecategorieën die de SPA mag lezen
+id: 244f81a2-147c-4a15-b4b3-67cccc0ab561
+name: Webapi/zs_informatiecategorie/fields
+value: "zs_informatiecategorieid,zs_naam,zs_omschrijving,zs_bewaartermijnjaren,zs_termijntoelichting,zs_volgorde,statecode"

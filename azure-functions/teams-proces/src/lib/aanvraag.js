@@ -6,18 +6,28 @@ export const STATUS_GOEDGEKEURD = 100000002
 export const STATUS_VRIJGEGEVEN = 100000004
 /** Door de informatiebeheerder gezet; het achtergrondproces voegt de eigenaren toe en zet daarna Vrijgegeven. */
 export const STATUS_VRIJGEVEN = 100000006
-/** Door het achtergrondproces gezet zodra een eigenaar in het portaal om archivering vraagt. */
-export const STATUS_ARCHIVERING_AANGEVRAAGD = 100000007
+/** Door het achtergrondproces gezet zodra een eigenaar in het portaal vraagt om het team af te sluiten. */
+export const STATUS_AFSLUITEN_AANGEVRAAGD = 100000007
 /** Door de informatiebeheerder gezet; het achtergrondproces archiveert het team en zet daarna Gearchiveerd. */
 export const STATUS_ARCHIVEREN = 100000008
 export const STATUS_GEARCHIVEERD = 100000009
-/** Statussen waarin een team bestaat en de eigenaren het in het portaal onder Mijn teams zien. */
+/** Door de informatiebeheerder gezet; het achtergrondproces verwijdert het team en zet daarna Verwijderd. */
+export const STATUS_VERWIJDEREN = 100000010
+export const STATUS_VERWIJDERD = 100000011
+/**
+ * Statussen waarin een team bestaat en de eigenaren het in het portaal onder Mijn teams zien. (Verwijderde teams
+ * houden hun koppelingen, maar hoeven niet meer te worden bijgewerkt.)
+ */
 export const STATUSSEN_MET_EIGENAREN = [
   STATUS_VRIJGEGEVEN,
-  STATUS_ARCHIVERING_AANGEVRAAGD,
+  STATUS_AFSLUITEN_AANGEVRAAGD,
   STATUS_ARCHIVEREN,
   STATUS_GEARCHIVEERD,
+  STATUS_VERWIJDEREN,
 ]
+
+/** Keuze zs_afsluitwijze: hoe de eigenaar het team wil afsluiten. */
+export const AFSLUITWIJZE = { archiveren: 100000000, verwijderen: 100000001 }
 
 /** Namen van het standaardkanaal dat Teams zelf aanmaakt. Die slaan we over. */
 const STANDAARDKANAAL = new Set(['algemeen', 'general'])
@@ -55,15 +65,16 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
  * @param {Record<string, unknown>} rij Dataverse-rij met zs_-kolommen
- * @param {{ status?: number, teamVerplicht?: boolean }} [opties] verwachte status (standaard Goedgekeurd) en
- *   of zs_teamid gevuld moet zijn (bij vrijgeven)
+ * @param {{ status?: number, teamVerplicht?: boolean, eigenarenVerplicht?: boolean, afsluitwijze?: 'archiveren' | 'verwijderen' }} [opties]
+ *   verwachte status (standaard Goedgekeurd), of zs_teamid gevuld moet zijn (vanaf vrijgeven), en bij afsluiten
+ *   welke keuze de eigenaar gemaakt moet hebben
  * @returns {{ aanvraagId: string, kenmerk: string, naam: string, omschrijving: string, teamId?: string,
  *   eigenaren: {naam?: string, upn?: string, entraId?: string}[],
  *   kanalen: {naam: string, omschrijving?: string, prive: boolean}[] }}
  */
 export const leesAanvraag = (
   rij,
-  { status: verwacht = STATUS_GOEDGEKEURD, teamVerplicht = false, eigenarenVerplicht = true } = {},
+  { status: verwacht = STATUS_GOEDGEKEURD, teamVerplicht = false, eigenarenVerplicht = true, afsluitwijze } = {},
 ) => {
   if (!rij || typeof rij !== 'object') throw new InvoerFout('Geen aanvraag ontvangen')
 
@@ -109,6 +120,8 @@ export const leesAanvraag = (
     })
   }
 
+  const afsluiting = afsluitwijze ? leesAfsluiting(rij, afsluitwijze) : undefined
+
   return {
     aanvraagId: aanvraagId.toLowerCase(),
     // Leesbaar kenmerk voor meldingen en de teambeschrijving.
@@ -118,7 +131,46 @@ export const leesAanvraag = (
     teamId: teamId?.toLowerCase(),
     eigenaren,
     kanalen,
+    ...(afsluiting ? { afsluiting } : {}),
   }
+}
+
+/**
+ * Het afsluitverzoek van de eigenaar. Verwijderen gebeurt alleen als de eigenaar daar zelf om vroeg en de
+ * bevestiging aanvinkte; zo kan een verkeerd gezette status nooit een team met inhoud vernietigen.
+ * Bij archiveren geven oudere verzoeken (van vóór Team afsluiten) geen keuze en geen categorieën mee.
+ * @returns {{ wijze: 'archiveren' | 'verwijderen', categorieen: {id: string, naam: string, jaren: number}[], bevestigd: boolean }}
+ */
+export const leesAfsluiting = (rij, verwacht) => {
+  const waarde = rij.zs_afsluitwijze == null ? undefined : Number(rij.zs_afsluitwijze)
+  const wijze = Object.keys(AFSLUITWIJZE).find((k) => AFSLUITWIJZE[k] === waarde)
+  const bevestigd = rij.zs_bevestigd === true
+  if (verwacht === 'verwijderen') {
+    if (wijze !== 'verwijderen') throw new InvoerFout('De eigenaar heeft niet om verwijderen gevraagd (zs_afsluitwijze)')
+    if (!bevestigd) throw new InvoerFout('De eigenaar heeft het verwijderen niet bevestigd (zs_bevestigd)')
+  } else if (wijze && wijze !== verwacht) {
+    throw new InvoerFout(`De eigenaar vroeg om ${wijze}, niet om ${verwacht}`)
+  }
+  const categorieen = []
+  for (const c of parseJson(rij.zs_informatiecategorieen, 'zs_informatiecategorieen')) {
+    const jaren = Number(c?.jaren)
+    if (!c?.naam && !c?.id) continue
+    categorieen.push({
+      id: GUID.test(String(c?.id ?? '')) ? String(c.id).toLowerCase() : '',
+      naam: String(c?.naam ?? '').trim(),
+      jaren: Number.isFinite(jaren) && jaren > 0 ? Math.floor(jaren) : 0,
+    })
+  }
+  return { wijze: wijze ?? verwacht, categorieen, bevestigd }
+}
+
+/** Langste bewaartermijn in jaren. */
+export const langsteTermijn = (categorieen) => categorieen.reduce((m, c) => Math.max(m, c.jaren ?? 0), 0)
+
+/** Bewaren tot: de datum (jjjj-mm-dd, UTC) plus het aantal jaren. 29 februari wordt 1 maart in een gewoon jaar. */
+export const bewarenTot = (vanaf, jaren) => {
+  const d = new Date(vanaf)
+  return new Date(Date.UTC(d.getUTCFullYear() + jaren, d.getUTCMonth(), d.getUTCDate())).toISOString().slice(0, 10)
 }
 
 export const kenmerkTekst = (kenmerk) => `Teams-aanvraag ${kenmerk}`

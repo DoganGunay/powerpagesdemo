@@ -1,11 +1,16 @@
 // node --test test/  (geen Azure of Graph nodig: Graph wordt nagebootst)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { leesAanvraag, kanaalNaam, teamBeschrijving, InvoerFout, leesPersonenLijst, STATUS_VRIJGEVEN, STATUS_ARCHIVEREN, teamEigenaren } from '../src/lib/aanvraag.js'
+import {
+  leesAanvraag, kanaalNaam, teamBeschrijving, InvoerFout, leesPersonenLijst, STATUS_VRIJGEVEN, STATUS_ARCHIVEREN, STATUS_VERWIJDEREN,
+  teamEigenaren, bewarenTot, AFSLUITWIJZE,
+} from '../src/lib/aanvraag.js'
 import { registreerEigenaren } from '../src/lib/dataverse.js'
 import { deps } from '../src/lib/graph.js'
 import * as stappen from '../src/lib/stappen.js'
-import { maakAanmaakOrchestratie, maakVrijgeefOrchestratie, maakArchiveerOrchestratie, ACTIVITEITEN, MAX_CONTROLES } from '../src/lib/orchestratie.js'
+import {
+  maakAanmaakOrchestratie, maakVrijgeefOrchestratie, maakArchiveerOrchestratie, maakVerwijderOrchestratie, ACTIVITEITEN, MAX_CONTROLES,
+} from '../src/lib/orchestratie.js'
 
 const ID = '11111111-2222-3333-4444-555555555555'
 const E1 = 'aaaaaaaa-0000-0000-0000-000000000001'
@@ -369,7 +374,7 @@ test('vrijgeven: eigenaren vastleggen voor Mijn teams mag mislukken', () => {
 // --- Archiveren ---
 const TEAM = 'cccccccc-0000-0000-0000-000000000001'
 const archiefRij = (extra = {}) => rij({ zs_status: STATUS_ARCHIVEREN, zs_teamid: TEAM, ...extra })
-const ARCHIEF_OPTIES = { status: STATUS_ARCHIVEREN, teamVerplicht: true, eigenarenVerplicht: false }
+const ARCHIEF_OPTIES = { status: STATUS_ARCHIVEREN, teamVerplicht: true, eigenarenVerplicht: false, afsluitwijze: 'archiveren' }
 
 test('archiveren vereist status Archiveren en een team-id, maar geen eigenaren', () => {
   assert.equal(leesAanvraag(archiefRij({ zs_eigenaren: '[]' }), ARCHIEF_OPTIES).teamId, TEAM)
@@ -445,4 +450,110 @@ test('registreerEigenaren maakt ontbrekende rijen en koppelt contactpersonen', a
   const post = aanroepen.find((a) => a.methode === 'POST')
   assert.deepEqual(post.body, { zs_naam: 'Anna dubbel', zs_email: 'x@zaans.nl', 'zs_Aanvraag@odata.bind': `/zs_teamsaanvraags(${ID})` })
   delete process.env.DATAVERSE_URL
+})
+
+// --- Team afsluiten: bewaartermijn en verwijderen ---
+const CAT1 = 'ffffffff-0000-0000-0000-000000000001'
+const CAT2 = 'ffffffff-0000-0000-0000-000000000002'
+const categorieRij = archiefRij({
+  zs_afsluitwijze: AFSLUITWIJZE.archiveren,
+  zs_informatiecategorieen: JSON.stringify([{ id: CAT1, naam: 'Project en beleid', jaren: 7 }, { id: CAT2, naam: 'Overleg', jaren: 2 }]),
+})
+
+test('archiveren leest de gekozen categorieën en weigert een verzoek om te verwijderen', () => {
+  const a = leesAanvraag(categorieRij, ARCHIEF_OPTIES)
+  assert.deepEqual(a.afsluiting.categorieen.map((c) => c.jaren), [7, 2])
+  assert.equal(a.afsluiting.wijze, 'archiveren')
+  // Oudere verzoeken zonder keuze blijven werken.
+  assert.equal(leesAanvraag(archiefRij(), ARCHIEF_OPTIES).afsluiting.wijze, 'archiveren')
+  assert.throws(() => leesAanvraag(archiefRij({ zs_afsluitwijze: AFSLUITWIJZE.verwijderen }), ARCHIEF_OPTIES), /vroeg om verwijderen/)
+})
+
+test('bewarenTot telt jaren op bij de datum (UTC)', () => {
+  assert.equal(bewarenTot(new Date('2026-12-18T23:30:00Z'), 7), '2033-12-18')
+  assert.equal(bewarenTot(new Date('2028-02-29T10:00:00Z'), 1), '2029-03-01')
+  assert.equal(bewarenTot(new Date('2026-12-18T10:00:00Z'), 0), '2026-12-18')
+})
+
+test('archiveren bepaalt na het archiveren de langste actuele bewaartermijn', () => {
+  const ok = draai(maakArchiveerOrchestratie, leesAanvraag(categorieRij, ARCHIEF_OPTIES), {
+    archiveerTeam: () => ({ gearchiveerd: true }),
+    bepaalBewaartermijn: () => ({ categorieen: [{ id: CAT1, jaren: 10 }, { id: CAT2, jaren: 2 }], jaren: 10, nietGevonden: [] }),
+  })
+  assert.deepEqual(ok.namen, ['archiveerTeam', 'bepaalBewaartermijn'], 'nieuwe activity na de bestaande (replay)')
+  assert.equal(ok.uitvoer.bewaartermijnJaren, 10)
+  assert.equal(ok.uitvoer.bewarenTot, '2036-12-11')
+
+  // Dataverse onbereikbaar: termijnen uit het verzoek, met een waarschuwing.
+  const terug = draai(maakArchiveerOrchestratie, leesAanvraag(categorieRij, ARCHIEF_OPTIES), {
+    archiveerTeam: () => ({ gearchiveerd: true }),
+    bepaalBewaartermijn: () => { throw new Error('Dataverse 403') },
+  })
+  assert.equal(terug.uitvoer.gelukt, true)
+  assert.equal(terug.uitvoer.bewarenTot, '2033-12-11')
+  assert.match(terug.uitvoer.waarschuwingen[0], /Dataverse 403/)
+
+  const zonder = draai(maakArchiveerOrchestratie, leesAanvraag(archiefRij(), ARCHIEF_OPTIES), { archiveerTeam: () => ({ gearchiveerd: true }) })
+  assert.deepEqual(zonder.namen, ['archiveerTeam'])
+  assert.equal(zonder.uitvoer.bewarenTot, undefined)
+})
+
+test('bepaalBewaartermijn neemt actuele termijnen en valt terug op het verzoek', async () => {
+  process.env.DATAVERSE_URL = DV
+  nepGraph([['GET', /zs_informatiecategories\?/, () => [200, { value: [{ zs_informatiecategorieid: CAT1.toUpperCase(), zs_naam: 'Project', zs_bewaartermijnjaren: 10 }] }]]])
+  const a = leesAanvraag(categorieRij, ARCHIEF_OPTIES)
+  const t = await stappen.bepaalBewaartermijn(a.afsluiting.categorieen)
+  assert.equal(t.jaren, 10)
+  assert.deepEqual(t.nietGevonden, ['Overleg'])
+  delete process.env.DATAVERSE_URL
+})
+
+const verwijderRij = (extra = {}) => rij({
+  zs_status: STATUS_VERWIJDEREN,
+  zs_teamid: TEAM,
+  zs_afsluitwijze: AFSLUITWIJZE.verwijderen,
+  zs_bevestigd: true,
+  ...extra,
+})
+const VERWIJDER_OPTIES = { status: STATUS_VERWIJDEREN, teamVerplicht: true, eigenarenVerplicht: false, afsluitwijze: 'verwijderen' }
+
+test('verwijderen alleen als de eigenaar erom vroeg en het bevestigde', () => {
+  assert.equal(leesAanvraag(verwijderRij(), VERWIJDER_OPTIES).afsluiting.bevestigd, true)
+  assert.throws(() => leesAanvraag(verwijderRij({ zs_bevestigd: false }), VERWIJDER_OPTIES), /niet bevestigd/)
+  assert.throws(() => leesAanvraag(verwijderRij({ zs_afsluitwijze: AFSLUITWIJZE.archiveren }), VERWIJDER_OPTIES), /niet om verwijderen/)
+  assert.throws(() => leesAanvraag(verwijderRij({ zs_afsluitwijze: null }), VERWIJDER_OPTIES), /niet om verwijderen/)
+  assert.throws(() => leesAanvraag(verwijderRij({ zs_status: STATUS_ARCHIVEREN }), VERWIJDER_OPTIES), InvoerFout)
+})
+
+test('verwijderTeam verwijdert alleen de groep met de markering van de aanvraag', async () => {
+  const eigen = `Project (Teams-aanvraag TA-0007) [aanvraag:${ID}]`
+  let aanroepen = nepGraph([
+    ['GET', new RegExp(`^/groups/${TEAM}\\?`), () => [200, { id: TEAM, description: eigen }]],
+    ['DELETE', new RegExp(`^/groups/${TEAM}$`), () => [204, undefined]],
+  ])
+  assert.deepEqual(await stappen.verwijderTeam({ teamId: TEAM, aanvraagId: ID }), { verwijderd: true })
+  assert.ok(aanroepen.some((a) => a.methode === 'DELETE'))
+
+  aanroepen = nepGraph([
+    ['GET', new RegExp(`^/groups/${TEAM}\\?`), () => [200, { id: TEAM, description: 'Ander team [aanvraag:99999999-0000-0000-0000-000000000000]' }]],
+    ['GET', new RegExp(`^/teams/${TEAM}\\?`), () => [200, { id: TEAM, description: 'Ander team' }]],
+    ['DELETE', /^\/groups\//, () => [204, undefined]],
+  ])
+  await assert.rejects(stappen.verwijderTeam({ teamId: TEAM, aanvraagId: ID }), /verwijderen geweigerd/)
+  assert.ok(!aanroepen.some((a) => a.methode === 'DELETE'), 'vreemde groep nooit verwijderen')
+
+  nepGraph([['GET', /^\/groups\//, () => [404, { error: { message: 'weg' } }]]])
+  assert.deepEqual(await stappen.verwijderTeam({ teamId: TEAM, aanvraagId: ID }), { verwijderd: true, alWeg: true })
+})
+
+test('verwijderen: orchestratie meldt resultaat en fouten', () => {
+  const ok = draai(maakVerwijderOrchestratie, leesAanvraag(verwijderRij(), VERWIJDER_OPTIES), { verwijderTeam: () => ({ verwijderd: true }) })
+  assert.deepEqual(ok.namen, ['verwijderTeam'])
+  assert.deepEqual(ok.aanroepen[0].arg, { teamId: TEAM, aanvraagId: ID })
+  assert.equal(ok.uitvoer.gelukt, true)
+  const mis = draai(maakVerwijderOrchestratie, leesAanvraag(verwijderRij(), VERWIJDER_OPTIES), {
+    verwijderTeam: () => { throw new Error('verwijderen geweigerd') },
+  })
+  assert.equal(mis.uitvoer.gelukt, false)
+  assert.match(mis.uitvoer.samenvatting, /Verwijderen is mislukt: verwijderen geweigerd/)
 })

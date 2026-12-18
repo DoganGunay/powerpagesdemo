@@ -18,6 +18,7 @@ RECHTEN=(
   Group.Read.All              # bestaand team zoeken, leden van de informatiebeheerdersgroep
   User.Read.All               # eigenaren opzoeken op UPN of object-ID
   TeamSettings.ReadWrite.All  # team archiveren (POST /teams/{id}/archive)
+  Group.ReadWrite.All         # team verwijderen (DELETE /groups/{id}); alleen groepen met de markering van de aanvraag
 )
 
 az functionapp identity assign -n "$APP" -g "$RG" >/dev/null

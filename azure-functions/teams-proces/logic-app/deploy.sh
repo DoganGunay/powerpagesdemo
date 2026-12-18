@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Rolt de Logic Apps uit (Consumption) met de Dataverse-verbinding:
 #   <logic-app-naam> (standaard la-teams-aanvragen)  workflow.json: reageert op statuswijzigingen en roept de Function aan
-#   la-teams-archiefverzoek                         archiefverzoek.json: een eigenaar vraagt in het portaal archivering
-#                                                   aan; zet de aanvraag op Archivering aangevraagd
+#   la-teams-archiefverzoek                         archiefverzoek.json: een eigenaar vraagt in het portaal om het team
+#                                                   af te sluiten (archiveren of verwijderen); zet de aanvraag op
+#                                                   Afsluiten aangevraagd
 #
 #   ./deploy.sh <resourcegroep> <function-app-naam> <dataverse-url> [logic-app-naam]
 #

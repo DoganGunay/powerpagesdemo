@@ -1,0 +1,4 @@
+description: Web API voor informatiecategorieën (keuzelijst bij Team afsluiten)
+id: b54c50bf-07f0-423a-a916-c9c2d0c586d3
+name: Webapi/zs_informatiecategorie/enabled
+value: true

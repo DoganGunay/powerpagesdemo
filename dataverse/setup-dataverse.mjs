@@ -140,6 +140,42 @@ const memo = (schema, display, max = 10000) => ({
   Format: 'TextArea',
 })
 
+const geheelGetal = (schema, display, min = 0, max = 100) => ({
+  '@odata.type': 'Microsoft.Dynamics.CRM.IntegerAttributeMetadata',
+  SchemaName: schema,
+  DisplayName: lbl(display),
+  RequiredLevel: { Value: 'None' },
+  MinValue: min,
+  MaxValue: max,
+  Format: 'None',
+})
+
+const jaNee = (schema, display) => ({
+  '@odata.type': 'Microsoft.Dynamics.CRM.BooleanAttributeMetadata',
+  SchemaName: schema,
+  DisplayName: lbl(display),
+  RequiredLevel: { Value: 'None' },
+  DefaultValue: false,
+  OptionSet: {
+    '@odata.type': 'Microsoft.Dynamics.CRM.BooleanOptionSetMetadata',
+    TrueOption: { Value: 1, Label: lbl('Ja') },
+    FalseOption: { Value: 0, Label: lbl('Nee') },
+  },
+})
+
+const datum = (schema, display) => ({
+  '@odata.type': 'Microsoft.Dynamics.CRM.DateTimeAttributeMetadata',
+  SchemaName: schema,
+  DisplayName: lbl(display),
+  RequiredLevel: { Value: 'None' },
+  Format: 'DateOnly',
+  DateTimeBehavior: { Value: 'DateOnly' },
+})
+
+/** Keuzes bij Team afsluiten; gedeeld door zs_teamsaanvraag en zs_teameigenaar. */
+const AFSLUITWIJZE = ['Archiveren', 'Verwijderen']
+const VERWIJDERREDEN = ['Team is klaar, gegevens zijn veiliggesteld', 'Team is verkeerd aangemaakt of niet gebruikt']
+
 const datumTijd = (schema, display) => ({
   '@odata.type': 'Microsoft.Dynamics.CRM.DateTimeAttributeMetadata',
   SchemaName: schema,
@@ -169,7 +205,7 @@ const KOLOMMEN = [
   memo('zs_Eigenaren', 'Eigenaren (JSON)'),
   memo('zs_Kanalen', 'Aan te maken kanalen (JSON)'),
   choice('zs_Status', 'Status', ['Nieuwe aanvraag', 'In behandeling', 'Goedgekeurd', 'Aangemaakt', 'Vrijgegeven', 'Afgewezen', 'Vrijgeven',
-    'Archivering aangevraagd', 'Archiveren', 'Gearchiveerd']),
+    'Afsluiten aangevraagd', 'Archiveren', 'Gearchiveerd', 'Verwijderen', 'Verwijderd']),
   memo('zs_Beoordelingsnotitie', 'Toelichting informatiebeheer', 4000),
   text('zs_TeamId', 'Teams team-id', 100),
   text('zs_TeamUrl', 'Teams-link', 1000, 'None', { FormatName: { Value: 'Url' } }),
@@ -179,8 +215,38 @@ const KOLOMMEN = [
   text('zs_VrijgegevenDoorNaam', 'Vrijgegeven door', 200),
   text('zs_VrijgegevenDoorEmail', 'E-mail vrijgegeven door', 200, 'None', { FormatName: { Value: 'Email' } }),
   datumTijd('zs_VrijgegevenOp', 'Vrijgegeven op'),
-  memo('zs_ArchiveringsReden', 'Reden archivering', 2000),
-  text('zs_ArchiveringAangevraagdDoor', 'Archivering aangevraagd door', 200),
+  // Team afsluiten. De eigenaar vraagt het aan in het portaal; de Logic App kopieert het verzoek naar de aanvraag.
+  memo('zs_ArchiveringsReden', 'Toelichting afsluiten', 2000),
+  text('zs_ArchiveringAangevraagdDoor', 'Afsluiten aangevraagd door', 200),
+  choice('zs_Afsluitwijze', 'Afsluiten door', AFSLUITWIJZE, 'None'),
+  choice('zs_Verwijderreden', 'Reden verwijderen', VERWIJDERREDEN, 'None'),
+  memo('zs_Informatiecategorieen', 'Informatiecategorieën (JSON)', 4000),
+  jaNee('zs_Bevestigd', 'Eigenaar heeft bevestiging gegeven'),
+  // Gezet door het achtergrondproces bij archiveren: vandaag plus de langste bewaartermijn van de categorieën.
+  datum('zs_BewarenTot', 'Bewaren tot'),
+]
+
+/**
+ * Informatiecategorieën met hun bewaartermijn. Bij archiveren kiest de eigenaar welke soorten informatie in het team
+ * staan; de langste termijn bepaalt tot wanneer het team bewaard moet blijven. Informatiebeheer beheert de lijst.
+ * De termijnen hieronder zijn een indicatieve startset; het ziekenhuis stelt ze vast met de archivaris of FG.
+ */
+const CATEGORIE_TABLE = 'zs_informatiecategorie'
+const CATEGORIE_KOLOMMEN = [
+  memo('zs_Omschrijving', 'Omschrijving en voorbeelden', 1000),
+  geheelGetal('zs_BewaartermijnJaren', 'Bewaartermijn (jaren)', 0, 100),
+  text('zs_TermijnToelichting', 'Toelichting op de termijn', 200),
+  geheelGetal('zs_Volgorde', 'Volgorde', 0, 1000),
+]
+const CATEGORIEEN = [
+  { naam: 'Patiëntgerelateerde informatie', omschrijving: 'Casuïstiek, MDO-stukken, informatie over individuele patiënten.', jaren: 20, toelichting: 'WGBO' },
+  { naam: 'Wetenschappelijk onderzoek', omschrijving: 'Studiedossiers, protocollen, onderzoeksdata.', jaren: 25, toelichting: '15 jaar; 25 jaar bij geneesmiddelenonderzoek' },
+  { naam: 'Kwaliteit en veiligheid', omschrijving: 'Incidentmeldingen, audits, verbetertrajecten.', jaren: 10 },
+  { naam: 'Financieel en inkoop', omschrijving: 'Begrotingen, contracten, offertes.', jaren: 7, toelichting: 'fiscale bewaarplicht' },
+  { naam: 'Project en beleid', omschrijving: 'Projectplannen, besluiten, beleidsstukken.', jaren: 7 },
+  { naam: 'Personeel en opleiding', omschrijving: 'Roosters, opleidingsdossiers, werving.', jaren: 2, toelichting: 'na uitdiensttreding' },
+  { naam: 'Overleg en werkafspraken', omschrijving: 'Agenda\'s, notulen, werkafspraken.', jaren: 2 },
+  { naam: 'Tijdelijke informatie', omschrijving: 'Concepten en losse afstemming zonder bewaarplicht.', jaren: 0, toelichting: 'geen bewaarplicht: verwijderen ligt voor de hand' },
 ]
 
 /**
@@ -191,8 +257,12 @@ const KOLOMMEN = [
 const EIGENAAR_TABLE = 'zs_teameigenaar'
 const EIGENAAR_KOLOMMEN = [
   text('zs_Email', 'E-mail (UPN)', 200, 'None', { FormatName: { Value: 'Email' } }),
-  memo('zs_ArchiveringsReden', 'Reden archivering', 2000),
-  datumTijd('zs_ArchiveringAangevraagdOp', 'Archivering aangevraagd op'),
+  memo('zs_ArchiveringsReden', 'Toelichting afsluiten', 2000),
+  datumTijd('zs_ArchiveringAangevraagdOp', 'Afsluiten aangevraagd op'),
+  choice('zs_Afsluitwijze', 'Afsluiten door', AFSLUITWIJZE, 'None'),
+  choice('zs_Verwijderreden', 'Reden verwijderen', VERWIJDERREDEN, 'None'),
+  memo('zs_Informatiecategorieen', 'Informatiecategorieën (JSON)', 4000),
+  jaNee('zs_Bevestigd', 'Bevestiging gegeven'),
 ]
 
 // Direct na het aanmaken van een tabel geeft Dataverse soms een algemene fout (0x80040216). Opnieuw proberen
@@ -228,7 +298,23 @@ async function vulKeuzesAan(kolom, logical, tabel = TABLE) {
     'GET',
     `EntityDefinitions(LogicalName='${tabel}')/Attributes(LogicalName='${logical}')/Microsoft.Dynamics.CRM.PicklistAttributeMetadata?$select=LogicalName&$expand=OptionSet($select=Options)`,
   )
-  const aanwezig = new Set((meta?.OptionSet?.Options ?? []).map((o) => o.Value))
+  const bestaand = meta?.OptionSet?.Options ?? []
+  const aanwezig = new Set(bestaand.map((o) => o.Value))
+  // Gewijzigde labels bijwerken (zoals Archivering aangevraagd → Afsluiten aangevraagd).
+  for (const optie of gewenst.filter((o) => aanwezig.has(o.Value))) {
+    const nu = bestaand.find((o) => o.Value === optie.Value)?.Label?.LocalizedLabels?.find((l) => l.LanguageCode === LCID)?.Label
+    const nieuw = optie.Label.LocalizedLabels[0].Label
+    if (nu === undefined || nu === nieuw) continue
+    await call('POST', 'UpdateOptionValue', {
+      EntityLogicalName: tabel,
+      AttributeLogicalName: logical,
+      Value: optie.Value,
+      Label: optie.Label,
+      MergeLabels: true,
+      ...(solution ? { SolutionUniqueName: solution } : {}),
+    })
+    console.log(`    ~ keuze ${optie.Value}: ${nu} → ${nieuw}`)
+  }
   for (const optie of gewenst.filter((o) => !aanwezig.has(o.Value))) {
     await call('POST', 'InsertOptionValue', {
       EntityLogicalName: tabel,
@@ -316,6 +402,7 @@ async function main() {
   }
 
   await maakEigenaarTabel()
+  await maakCategorieTabel()
 
   await call('POST', 'PublishAllXml', {})
   const def = await call('GET', `EntityDefinitions(LogicalName='${TABLE}')?$select=EntitySetName`)
@@ -367,6 +454,7 @@ async function maakEigenaarTabel() {
     const exists = await call('GET', `EntityDefinitions(LogicalName='${EIGENAAR_TABLE}')/Attributes(LogicalName='${logical}')?$select=LogicalName`)
     if (exists) {
       console.log(`  = ${logical}`)
+      await vulKeuzesAan(kolom, logical, EIGENAAR_TABLE)
       continue
     }
     await maakKolom(kolom, EIGENAAR_TABLE)
@@ -375,6 +463,53 @@ async function maakEigenaarTabel() {
   // Verwijder je een aanvraag, dan verdwijnen ook de koppelingen met de eigenaren.
   await maakRelatie('zs_teamsaanvraag_teameigenaar_aanvraag', TABLE, EIGENAAR_TABLE, 'zs_Aanvraag', 'Aanvraag', 'Cascade')
   await maakRelatie('zs_contact_teameigenaar_contact', 'contact', EIGENAAR_TABLE, 'zs_Contact', 'Contactpersoon')
+}
+
+async function maakCategorieTabel() {
+  const bestaand = await call('GET', `EntityDefinitions(LogicalName='${CATEGORIE_TABLE}')?$select=LogicalName`)
+  if (!bestaand) {
+    console.log(`Tabel ${CATEGORIE_TABLE} aanmaken…`)
+    await call('POST', 'EntityDefinitions', {
+      '@odata.type': 'Microsoft.Dynamics.CRM.EntityMetadata',
+      SchemaName: 'zs_Informatiecategorie',
+      DisplayName: lbl('Informatiecategorie'),
+      DisplayCollectionName: lbl('Informatiecategorieën'),
+      Description: lbl('Soort informatie met bewaartermijn; gekozen door de eigenaar bij het archiveren van een team'),
+      OwnershipType: 'OrganizationOwned',
+      HasActivities: false,
+      HasNotes: false,
+      IsActivity: false,
+      Attributes: [{ ...text('zs_Naam', 'Naam', 200, 'ApplicationRequired'), IsPrimaryName: true }],
+    })
+  } else {
+    console.log(`Tabel ${CATEGORIE_TABLE} bestaat al.`)
+  }
+  for (const kolom of CATEGORIE_KOLOMMEN) {
+    const logical = kolom.SchemaName.toLowerCase()
+    const exists = await call('GET', `EntityDefinitions(LogicalName='${CATEGORIE_TABLE}')/Attributes(LogicalName='${logical}')?$select=LogicalName`)
+    if (exists) {
+      console.log(`  = ${logical}`)
+      continue
+    }
+    await maakKolom(kolom, CATEGORIE_TABLE)
+    console.log(`  + ${logical}`)
+  }
+  // Startset vullen. Bestaande categorieën (op naam) blijven ongemoeid, zodat aanpassingen van informatiebeheer blijven staan.
+  await call('POST', 'PublishAllXml', {})
+  const { EntitySetName: set } = await call('GET', `EntityDefinitions(LogicalName='${CATEGORIE_TABLE}')?$select=EntitySetName`)
+  const rijen = (await call('GET', `${set}?$select=zs_naam`))?.value ?? []
+  for (const [i, c] of CATEGORIEEN.entries()) {
+    if (rijen.some((r) => r.zs_naam === c.naam)) continue
+    await call('POST', set, {
+      zs_naam: c.naam,
+      zs_omschrijving: c.omschrijving,
+      zs_bewaartermijnjaren: c.jaren,
+      zs_termijntoelichting: c.toelichting ?? null,
+      zs_volgorde: (i + 1) * 10,
+    })
+    console.log(`    + categorie ${c.naam} (${c.jaren} jaar)`)
+  }
+  if (set !== 'zs_informatiecategories') console.log(`Let op: entity set is ${set}; pas CATEGORIE_SET aan in de portaalcode.`)
 }
 
 main().catch((e) => {

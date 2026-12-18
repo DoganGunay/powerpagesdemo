@@ -79,7 +79,7 @@
         ]
       },
       "actions": {
-        "Archivering_aanvragen": {
+        "Afsluiten_aanvragen": {
           "type": "ApiConnection",
           "runAfter": {},
           "inputs": {
@@ -97,9 +97,13 @@
             "path": "/api/data/v9.1/@{encodeURIComponent(encodeURIComponent('zs_teamsaanvraags'))}(@{encodeURIComponent(encodeURIComponent(triggerBody()?['_zs_aanvraag_value']))})",
             "body": {
               "zs_status": 100000007,
+              "zs_afsluitwijze": "@coalesce(triggerBody()?['zs_afsluitwijze'], 100000000)",
+              "zs_verwijderreden": "@triggerBody()?['zs_verwijderreden']",
+              "zs_informatiecategorieen": "@triggerBody()?['zs_informatiecategorieen']",
+              "zs_bevestigd": "@equals(triggerBody()?['zs_bevestigd'], true)",
               "zs_archiveringsreden": "@{triggerBody()?['zs_archiveringsreden']}",
               "zs_archiveringaangevraagddoor": "@{coalesce(triggerBody()?['zs_naam'], triggerBody()?['zs_email'])}",
-              "zs_beoordelingsnotitie": "@{concat(coalesce(body('Aanvraag_ophalen')?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(body('Aanvraag_ophalen')?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] Archivering aangevraagd door ', coalesce(triggerBody()?['zs_naam'], 'een eigenaar'), '.')}"
+              "zs_beoordelingsnotitie": "@{concat(coalesce(body('Aanvraag_ophalen')?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(body('Aanvraag_ophalen')?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] Afsluiten (', if(equals(triggerBody()?['zs_afsluitwijze'], 100000001), 'verwijderen', 'archiveren'), ') aangevraagd door ', coalesce(triggerBody()?['zs_naam'], 'een eigenaar'), '.')}"
             }
           }
         }

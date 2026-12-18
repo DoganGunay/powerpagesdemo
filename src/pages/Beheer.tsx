@@ -1,7 +1,10 @@
 import { useMemo, useState, type DragEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon, TYPE_ICON } from '../components/Icon'
-import { AFDELINGEN, ARCHIEF_KOLOMMEN, BORD_KOLOMMEN, STATUS_OVERGANGEN, TYPE_TEAM, isArchiefAfwijzing, kiesbareStatussen, label, magNaarStatus, statusDef } from '../data/options'
+import {
+  AFDELINGEN, AFSLUIT_KOLOMMEN, BORD_KOLOMMEN, STATUS_OVERGANGEN, TYPE_TEAM, isAfsluitAfwijzing, kiesbareStatussen, label, langsteTermijn,
+  magNaarStatus, statusDef, verwijderreden,
+} from '../data/options'
 import { aanvraagService } from '../services/aanvraagService'
 import { initials } from '../services/auth'
 import { formatRelatief, useAanvragen } from '../hooks'
@@ -17,7 +20,7 @@ export default function Beheer() {
   const [sleepId, setSleepId] = useState<string | null>(null)
   const [over, setOver] = useState<StatusKey | null>(null)
   const [toast, setToast] = useState<string | null>(null)
-  /** Afwijzen van een aanvraag, of van een archiveringsverzoek (dan gaat het team terug naar Vrijgegeven). */
+  /** Afwijzen van een aanvraag, of van een afsluitverzoek (dan gaat het team terug naar Vrijgegeven). */
   const [afwijzen, setAfwijzen] = useState<{ aanvraag: Aanvraag; notitie: string; naar: StatusKey } | null>(null)
 
   const gefilterd = useMemo(
@@ -44,11 +47,15 @@ export default function Beheer() {
 
   const verplaats = async (a: Aanvraag, status: StatusKey, notitie?: string) => {
     if (a.status === status) return
-    if (!magNaarStatus(a.status, status)) {
-      melding(`Van "${statusDef(a.status).label}" kan een aanvraag niet naar "${statusDef(status).label}".`)
+    if (!magNaarStatus(a.status, status, a.afsluitwijze)) {
+      melding(
+        a.status === 'afsluitenAangevraagd' && (status === 'archiveren' || status === 'verwijderen')
+          ? `De eigenaar vroeg om ${a.afsluitwijze === 'verwijderen' ? 'verwijderen' : 'archiveren'}; keur dat goed of wijs het verzoek af.`
+          : `Van "${statusDef(a.status).label}" kan een aanvraag niet naar "${statusDef(status).label}".`,
+      )
       return
     }
-    if ((status === 'afgewezen' || isArchiefAfwijzing(a.status, status)) && notitie === undefined) {
+    if ((status === 'afgewezen' || isAfsluitAfwijzing(a.status, status)) && notitie === undefined) {
       setAfwijzen({ aanvraag: a, notitie: status === 'afgewezen' ? (a.beoordelingsnotitie ?? '') : '', naar: status })
       return
     }
@@ -63,8 +70,10 @@ export default function Beheer() {
             ? `${a.naam} wordt vrijgegeven. De eigenaren worden nu toegevoegd.`
             : status === 'archiveren'
               ? `${a.naam} wordt nu gearchiveerd.`
-              : isArchiefAfwijzing(a.status, status)
-                ? `Archivering van ${a.naam} afgewezen. Het team blijft in gebruik.`
+              : status === 'verwijderen'
+                ? `${a.naam} wordt nu verwijderd.`
+              : isAfsluitAfwijzing(a.status, status)
+                ? `Afsluiten van ${a.naam} afgewezen. Het team blijft in gebruik.`
                 : `${a.naam} staat nu op "${statusDef(status).label}".`,
       )
       refresh()
@@ -84,10 +93,10 @@ export default function Beheer() {
   }
 
   const gesleept = sleepId ? items.find((x) => x.id === sleepId) : undefined
-  const magDrop = (key: StatusKey) => !!gesleept && magNaarStatus(gesleept.status, key) && gesleept.status !== key
+  const magDrop = (key: StatusKey) => !!gesleept && magNaarStatus(gesleept.status, key, gesleept.afsluitwijze) && gesleept.status !== key
 
   const openstaand = items.filter((a) => a.status === 'nieuw').length
-  const teams = items.filter((a) => a.status === 'vrijgegeven' || a.status === 'gearchiveerd').length
+  const teams = items.filter((a) => a.status === 'vrijgegeven' || a.status === 'gearchiveerd' || a.status === 'verwijderd').length
 
   const bord = (kolommen: StatusKey[], extraKlasse = '') => (
     <div className={`board ${extraKlasse}`}>
@@ -146,7 +155,7 @@ export default function Beheer() {
             {openstaand > 0 && <> Er {openstaand === 1 ? 'wacht 1 nieuwe aanvraag' : `wachten ${openstaand} nieuwe aanvragen`}.</>}
           </p>
         </div>
-        <Link to="/vrijgegeven" className="btn" style={{ whiteSpace: 'nowrap' }}><Icon name="list" /> Vrijgegeven en gearchiveerde teams ({teams})</Link>
+        <Link to="/vrijgegeven" className="btn" style={{ whiteSpace: 'nowrap' }}><Icon name="list" /> Vrijgegeven en afgesloten teams ({teams})</Link>
       </div>
 
       <div className="board-toolbar">
@@ -175,24 +184,24 @@ export default function Beheer() {
 
       <div className="section-head">
         <div>
-          <h2 style={{ margin: 0 }}>Archiveringsverzoeken</h2>
+          <h2 style={{ margin: 0 }}>Afsluitverzoeken</h2>
           <p className="muted" style={{ margin: 0 }}>
-            Eigenaren vragen in Mijn teams om archivering. Sleep naar Archiveren om goed te keuren, of kies Vrijgegeven om af te wijzen.
+            Eigenaren vragen in Mijn teams om hun team af te sluiten. Sleep naar wat de eigenaar koos (Archiveren of Verwijderen) om goed te keuren, of kies Vrijgegeven om af te wijzen.
           </p>
         </div>
       </div>
-      {bord(ARCHIEF_KOLOMMEN, 'archief')}
+      {bord(AFSLUIT_KOLOMMEN, 'archief')}
 
       {afwijzen && (
         <div role="dialog" aria-modal="true" aria-labelledby="afw-titel"
           style={{ position: 'fixed', inset: 0, background: 'rgba(18,38,58,0.4)', display: 'grid', placeItems: 'center', zIndex: 60 }}>
           <div className="card" style={{ width: 'min(520px, 92vw)' }}>
-            <div className="card-head"><h3 id="afw-titel">{afwijzen.naar === 'afgewezen' ? 'Aanvraag afwijzen' : 'Archivering afwijzen'}</h3></div>
+            <div className="card-head"><h3 id="afw-titel">{afwijzen.naar === 'afgewezen' ? 'Aanvraag afwijzen' : 'Afsluiten afwijzen'}</h3></div>
             <div className="card-body stack">
               <p style={{ margin: 0 }}>
                 {afwijzen.naar === 'afgewezen'
                   ? <>Waarom wordt <strong>{afwijzen.aanvraag.naam}</strong> afgewezen? De aanvrager ziet deze toelichting.</>
-                  : <>Waarom wordt <strong>{afwijzen.aanvraag.naam}</strong> niet gearchiveerd? Het team blijft in gebruik en de eigenaren zien deze toelichting.</>}
+                  : <>Waarom wordt <strong>{afwijzen.aanvraag.naam}</strong> niet afgesloten? Het team blijft in gebruik en de eigenaren zien deze toelichting.</>}
               </p>
               <textarea className="textarea" autoFocus value={afwijzen.notitie}
                 onChange={(e) => setAfwijzen({ ...afwijzen, notitie: e.target.value })} />
@@ -203,9 +212,9 @@ export default function Beheer() {
               <button className="btn btn-danger" disabled={!afwijzen.notitie.trim()}
                 onClick={() => {
                   const tekst = afwijzen.notitie.trim()
-                  // Bij een archiveringsverzoek de toelichting toevoegen, zodat de eerdere notities bewaard blijven.
+                  // Bij een afsluitverzoek de toelichting toevoegen, zodat de eerdere notities bewaard blijven.
                   const oud = afwijzen.aanvraag.beoordelingsnotitie?.trim()
-                  const notitie = afwijzen.naar === 'afgewezen' ? tekst : `${oud ? `${oud}\n\n` : ''}Archivering afgewezen: ${tekst}`
+                  const notitie = afwijzen.naar === 'afgewezen' ? tekst : `${oud ? `${oud}\n\n` : ''}Afsluiten afgewezen: ${tekst}`
                   verplaats(afwijzen.aanvraag, afwijzen.naar, notitie)
                   setAfwijzen(null)
                 }}>
@@ -251,7 +260,19 @@ function KanbanKaart({
       {a.status === 'archiveren' && (
         <span className="processing"><span className="spinner" /> Team wordt gearchiveerd…</span>
       )}
-      {a.status === 'archiveringAangevraagd' && a.archiveringsreden && (
+      {a.status === 'verwijderen' && (
+        <span className="processing"><span className="spinner" /> Team wordt verwijderd…</span>
+      )}
+      {a.status === 'afsluitenAangevraagd' && (
+        <span className={`tag ${a.afsluitwijze === 'verwijderen' ? 'tag-danger' : ''}`}
+          title={a.afsluitwijze === 'verwijderen' ? verwijderreden(a.verwijderreden)?.label : a.informatiecategorieen?.map((c) => c.naam).join(', ')}>
+          <Icon name={a.afsluitwijze === 'verwijderen' ? 'trash' : 'archive'} size={12} />{' '}
+          {a.afsluitwijze === 'verwijderen'
+            ? `Verwijderen${a.verwijderreden === 'nietGebruikt' ? ': niet gebruikt' : a.verwijderreden === 'klaar' ? ': klaar' : ''}`
+            : `Archiveren${a.informatiecategorieen?.length ? `, ${langsteTermijn(a.informatiecategorieen)} jaar` : ''}`}
+        </span>
+      )}
+      {a.status === 'afsluitenAangevraagd' && a.archiveringsreden && (
         <span className="small muted" title={a.archiveringsreden}>
           {a.archiveringAangevraagdDoor ? `${a.archiveringAangevraagdDoor}: ` : ''}“{a.archiveringsreden.length > 90 ? `${a.archiveringsreden.slice(0, 90)}…` : a.archiveringsreden}”
         </span>
@@ -270,7 +291,7 @@ function KanbanKaart({
       {STATUS_OVERGANGEN[a.status].length > 0 && (<>
         <label className="sr-only" htmlFor={`st-${a.id}`}>Status van {a.naam}</label>
         <select id={`st-${a.id}`} value={a.status} onChange={(e) => onStatus(e.target.value as StatusKey)}>
-          {kiesbareStatussen(a.status).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+          {kiesbareStatussen(a.status, a.afsluitwijze).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
         </select>
       </>)}
     </article>

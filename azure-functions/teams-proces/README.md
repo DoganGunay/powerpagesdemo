@@ -1,8 +1,8 @@
-# Achtergrondproces: team aanmaken, vrijgeven en archiveren
+# Achtergrondproces: team aanmaken, vrijgeven en afsluiten
 
 Azure Function (Node.js, Durable Functions) die via Microsoft Graph het Teams-team maakt voor een goedgekeurde
-aanvraag uit Dataverse-tabel `zs_teamsaanvraag`, bij vrijgeven de eigenaren toegang geeft en een team archiveert
-als een eigenaar daarom vraagt en een informatiebeheerder dat goedkeurt. Een Logic App
+aanvraag uit Dataverse-tabel `zs_teamsaanvraag`, bij vrijgeven de eigenaren toegang geeft en een team afsluit
+(archiveren of verwijderen) als een eigenaar daarom vraagt en een informatiebeheerder dat goedkeurt. Een Logic App
 reageert op de statuswijziging in Dataverse, roept de Function aan en schrijft het resultaat terug.
 
 ```
@@ -17,10 +17,14 @@ status → Vrijgeven    ──►  zs_status = 100000006  ──►  POST /api/t
                                                                                        → team + alle privékanalen
                            zs_status = Vrijgegeven ◄──  rij bijwerken             ◄──  { gelukt, toegevoegd[] }
                            zs_teameigenaar-rijen   ◄────────────────────────────────── eigenaren vastleggen (Mijn teams)
-eigenaar: Mijn teams →     zs_teameigenaar:        ──►  la-teams-archiefverzoek:
-"Archiveren aanvragen"     reden + datum                status → Archivering aangevraagd (alleen vanuit Vrijgegeven)
-IB'er keurt goed:     ──►  zs_status = 100000008  ──►  POST /api/teams-archiveren ──►  POST /teams/{id}/archive
-status → Archiveren        zs_status = Gearchiveerd ◄── rij bijwerken             ◄──  { gelukt }
+eigenaar: Mijn teams →     zs_teameigenaar: keuze, ──►  la-teams-archiefverzoek: kopieert het verzoek,
+"Afsluiten"                categorieën of reden +       status → Afsluiten aangevraagd (alleen vanuit Vrijgegeven)
+                           bevestiging, datum
+IB'er keurt goed:     ──►  zs_status = 100000008  ──►  POST /api/teams-archiveren ──►  POST /teams/{id}/archive,
+status → Archiveren        zs_status = Gearchiveerd,◄── rij bijwerken             ◄──  bewaartermijn bepalen
+                           zs_bewarentot                                               { gelukt, bewarenTot }
+of → Verwijderen      ──►  zs_status = 100000010  ──►  POST /api/teams-verwijderen ─►  DELETE /groups/{id}
+                           zs_status = Verwijderd  ◄──  rij bijwerken             ◄──  { gelukt }
 (of afwijzen: terug naar Vrijgegeven)
 ```
 
@@ -50,17 +54,44 @@ status → Archiveren        zs_status = Gearchiveerd ◄── rij bijwerken   
    aan hun contactpersoon in Power Pages. Daarmee zien ze het team in het portaal onder **Mijn teams**. Lukt dat niet,
    dan is dat een aandachtspunt; de timer hieronder probeert het opnieuw.
 
+**Team afsluiten.** Een eigenaar kiest in het portaal onder *Mijn teams* → **Afsluiten**:
+
+- **Archiveren**, met een of meer *informatiecategorieën* (tabel `zs_informatiecategorie`, beheerd door
+  informatiebeheer, elk met een bewaartermijn in jaren). De langste termijn bepaalt **Bewaren tot**. Kiest de
+  eigenaar alleen categorieën zonder termijn (*Tijdelijke informatie*), dan stelt het portaal verwijderen voor.
+- **Verwijderen**, met een reden (*klaar, gegevens veiliggesteld* of *verkeerd aangemaakt / niet gebruikt*) en een
+  verplichte bevestiging.
+
+De keuze komt via `zs_teameigenaar` en `la-teams-archiefverzoek` op de aanvraag (`zs_afsluitwijze`,
+`zs_informatiecategorieen` als JSON-momentopname, `zs_verwijderreden`, `zs_bevestigd`). De informatiebeheerder kan
+alleen goedkeuren wat de eigenaar koos.
+
 **`POST /api/teams-archiveren`** (status *Archiveren* `100000008`, `zs_teamid` gevuld)
 
-1. Controleert of het team al gearchiveerd is (`isArchived`); zo ja, dan is het meteen klaar.
-2. Archiveert het team met `POST /teams/{id}/archive` en wacht op de `teamsAsyncOperation` (elke 30 s, max. 15 min).
+1. Weigert als de eigenaar om verwijderen vroeg.
+2. Controleert of het team al gearchiveerd is (`isArchived`); zo ja, dan gaat hij meteen door.
+3. Archiveert het team met `POST /teams/{id}/archive` en wacht op de `teamsAsyncOperation` (elke 30 s, max. 15 min).
    Leden kunnen daarna alles nog lezen, maar niets meer plaatsen of wijzigen. De SharePoint-site alleen-lezen maken
    (`shouldSetSpoSiteReadOnlyForMembers`) ondersteunt Graph niet met applicatierechten; dat gebeurt dus niet.
+4. Leest de actuele bewaartermijnen van de gekozen categorieën uit `zs_informatiecategorie` (een categorie die niet
+   meer bestaat houdt de termijn uit het verzoek) en geeft `bewarenTot` (archiveerdatum + langste termijn) en
+   `bewaartermijnJaren` terug. De Logic App schrijft `zs_bewarentot`. Daarmee kan het ziekenhuis later
+   retentiebeleid of een vernietigingslijst opbouwen; de Function verwijdert zelf niets na afloop van de termijn.
+
+**`POST /api/teams-verwijderen`** (status *Verwijderen* `100000010`, `zs_teamid` gevuld)
+
+1. Weigert (400) als de eigenaar niet om verwijderen vroeg (`zs_afsluitwijze`) of de bevestiging niet aanvinkte
+   (`zs_bevestigd`). Een verkeerd gezette status kan zo nooit een team met inhoud vernietigen.
+2. Leest de groep en controleert dat de beschrijving de markering `[aanvraag:<guid>]` van deze aanvraag draagt;
+   anders weigert hij.
+3. Verwijdert de Microsoft 365-groep met `DELETE /groups/{id}`: team, gesprekken, SharePoint-site en mailbox. Een
+   beheerder kan de groep nog **30 dagen** herstellen (Entra-beheercentrum → *Groepen* → *Verwijderde groepen*).
+   Is de groep al weg, dan is de stap geslaagd.
 
 **Timer `teameigenaren-bijwerken`** (elke 5 minuten)
 
 Een contactpersoon ontstaat pas als iemand zich voor het eerst aanmeldt in het portaal. De timer loopt alle teams
-langs (status Vrijgegeven, Archivering aangevraagd, Archiveren, Gearchiveerd), maakt ontbrekende rijen in
+langs (status Vrijgegeven, Afsluiten aangevraagd, Archiveren, Gearchiveerd, Verwijderen), maakt ontbrekende rijen in
 `zs_teameigenaar` en koppelt de contactpersoon zodra die bestaat (op `emailaddress1` = UPN). Teams die vóór deze
 functie zijn vrijgegeven, worden zo ook aangevuld.
 
@@ -125,7 +156,9 @@ en komt als aandachtspunt in de notitie. Zonder één gevonden informatiebeheerd
    ```
    Kent toe: `Team.Create`, `Team.ReadBasic.All`, `TeamMember.ReadWrite.All`, `Channel.Create`,
    `Channel.ReadBasic.All`, `ChannelMember.ReadWrite.All`, `Group.Read.All`, `User.Read.All` en
-   `TeamSettings.ReadWrite.All` (archiveren). Het script slaat rechten over die al zijn toegekend.
+   `TeamSettings.ReadWrite.All` (archiveren) en `Group.ReadWrite.All` (verwijderen). Het script slaat rechten over
+   die al zijn toegekend. `Group.ReadWrite.All` geeft schrijfrechten op alle groepen; de Function gebruikt het alleen
+   voor `DELETE /groups/{id}` van een groep met de markering van de aanvraag.
 4. **Toegang tot Dataverse** voor de managed identity, om de webrol te lezen:
    - Power Platform-beheercentrum → omgeving → *Instellingen* → *Gebruikers en machtigingen* → **Toepassingsgebruikers**
      → *Nieuwe app-gebruiker* → kies de managed identity van de Function App (zoek op de naam van de Function App of
@@ -136,6 +169,7 @@ en komt als aandachtspunt in de notitie. Zonder één gevonden informatiebeheerd
      *Teams-aanvraag* (`zs_teamsaanvraag`); **Maken**, **Lezen**, **Schrijven**, **Toevoegen** (*Append*) op
      *Teameigenaar* (`zs_teameigenaar`); **Toevoegen aan** op *Contactpersoon*. De Function schrijft alleen in
      `zs_teameigenaar`; de status van aanvragen blijft de Logic App zetten.
+   - Voor de bewaartermijn bij archiveren: **Lezen** op *Informatiecategorie* (`zs_informatiecategorie`).
    - Controleer de relatie (in PPDemo2 op 2026-12-14 gecontroleerd: werkt). Deze query moet de contactpersonen
      met de webrol teruggeven:
      ```
@@ -162,9 +196,10 @@ De eerste keer maakt het script de Dataverse-verbinding aan en stopt. Autoriseer
 gaat als beveiligde parameter mee en staat niet in de repo.
 
 Het script rolt ook **`la-teams-archiefverzoek`** uit (`logic-app/archiefverzoek.json`), met dezelfde verbinding.
-Die reageert als een eigenaar in het portaal archivering aanvraagt (`zs_teameigenaar.zs_archiveringaangevraagdop`
-gewijzigd), leest de aanvraag en zet die, alleen als hij op *Vrijgegeven* staat, op **Archivering aangevraagd**
-(`100000007`) met de reden en de naam van de eigenaar. Een eigenaar kan in het portaal zelf geen status zetten.
+Die reageert als een eigenaar in het portaal vraagt om het team af te sluiten (`zs_teameigenaar.zs_archiveringaangevraagdop`
+gewijzigd), leest de aanvraag en zet die, alleen als hij op *Vrijgegeven* staat, op **Afsluiten aangevraagd**
+(`100000007`) met de keuze (archiveren of verwijderen), de categorieën of de reden en bevestiging, de toelichting en
+de naam van de eigenaar. Een eigenaar kan in het portaal zelf geen status zetten.
 De verbinding heeft daarvoor ook **Lezen** op *Teameigenaar* nodig.
 
 Hieronder staat dezelfde opbouw als stappen in de designer.
@@ -177,10 +212,15 @@ gebruik bij voorkeur een service principal (application user in de omgeving) in 
    - Table name: **Teams-aanvragen** (`zs_teamsaanvraag`)
    - Scope: **Organization**
    - Select columns: `zs_status`
-   - Filter rows: `zs_status eq 100000002 or zs_status eq 100000006 or zs_status eq 100000008`
+   - Filter rows: `zs_status eq 100000002 or zs_status eq 100000006 or zs_status eq 100000008 or zs_status eq 100000010`
 
-   Doordat de trigger alleen op `zs_status` reageert en alleen op Goedgekeurd, Vrijgeven en Archiveren, start het
-   bijwerken naar *Aangemaakt*, *Vrijgegeven* of *Gearchiveerd* of van de notitie de Logic App niet opnieuw.
+   Doordat de trigger alleen op `zs_status` reageert en alleen op Goedgekeurd, Vrijgeven, Archiveren en Verwijderen,
+   start het bijwerken naar *Aangemaakt*, *Vrijgegeven*, *Gearchiveerd* of *Verwijderd* of van de notitie de Logic
+   App niet opnieuw.
+
+   Wijzigt het filter (zoals bij het toevoegen van Verwijderen), controleer dan na het uitrollen in Dataverse de
+   tabel *Callback Registrations* (`callbackregistrations`, filter `entityname eq 'zs_teamsaanvraag'`): er hoort er
+   één te zijn, met het nieuwe filter. Verwijder een achtergebleven registratie met het oude filter.
 
 2. **Switch** op `@triggerBody()?['zs_status']`.
 
@@ -216,8 +256,14 @@ gebruik bij voorkeur een service principal (application user in de omgeving) in 
 
 5. **Case `100000008` (Archiveren)**
    - *HTTP* `Team_archiveren` op dezelfde manier naar `/api/teams-archiveren`.
-   - Gelukt → *Update a row*: status **Gearchiveerd** (`100000009`) en de notitie. Mislukt → alleen de notitie; de
-     status blijft *Archiveren*.
+   - Gelukt → *Update a row*: status **Gearchiveerd** (`100000009`), **Bewaren tot**
+     (`@body('Team_archiveren')?['output']?['bewarenTot']`) en de notitie. Mislukt → alleen de notitie; de status
+     blijft *Archiveren*.
+
+6. **Case `100000010` (Verwijderen)**
+   - *HTTP* `Team_verwijderen` naar `/api/teams-verwijderen`.
+   - Gelukt → status **Verwijderd** (`100000011`) en de notitie. Mislukt → alleen de notitie; de status blijft
+     *Verwijderen*.
 
 **Notitie** (voegt de uitkomst toe aan wat de informatiebeheerder al had geschreven):
 
@@ -238,6 +284,6 @@ Zet ook een *Configure run after* op *has failed / has timed out* achter de HTTP
 npm test
 ```
 
-De tests bootsen Graph en Dataverse na en lopen de orchestraties voor aanmaken, vrijgeven en archiveren stap voor
+De tests bootsen Graph en Dataverse na en lopen de orchestraties voor aanmaken, vrijgeven, archiveren en verwijderen stap voor
 stap door (invoercontrole, kanaalnamen, idempotentie, privékanalen, eigenaren vastleggen, foutafhandeling). Ze raken
 geen tenant.
