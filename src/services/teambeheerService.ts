@@ -1,8 +1,8 @@
 // Teambeheer voor informatiebeheerders: alle Teams-teams bekijken en beheren zonder eigenaar te zijn.
 //
 // In Power Pages praat de SPA met de Azure Function (teams-proces, /api/beheer/...). De SPA vraagt met MSAL stil een
-// Entra ID-toegangstoken (de gebruiker is al via Entra aangemeld); de Function controleert dat token en het lidmaatschap
-// van de Entra-groep Informatiebeheerders, en doet de wijziging met haar eigen identiteit via Microsoft Graph.
+// Entra ID-toegangstoken (de gebruiker is al via Entra aangemeld); de Function controleert dat token en of de gebruiker
+// de webrol Informatiebeheerder heeft, en doet de wijziging met haar eigen identiteit via Microsoft Graph.
 // Lokaal (npm run dev) werkt het scherm met verzonnen teams.
 import type { PublicClientApplication } from '@azure/msal-browser'
 import { getCurrentUser, isPowerPages } from './auth'

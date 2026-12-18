@@ -17,11 +17,11 @@ const DOOR = { naam: 'Mehmet', email: 'm@zaans.nl' }
 
 const TENANT = 'eeeeeeee-0000-0000-0000-000000000001'
 const APP = 'ffffffff-0000-0000-0000-000000000001'
-const GROEP = '99999999-0000-0000-0000-000000000001'
 const OID = 'aaaaaaaa-0000-0000-0000-0000000000ee'
 process.env.ENTRA_TENANT_ID = TENANT
 process.env.TEAMBEHEER_CLIENT_ID = APP
-process.env.INFORMATIEBEHEERDERS_GROEP_ID = GROEP
+delete process.env.INFORMATIEBEHEERDERS_GROEP_ID
+delete process.env.INFORMATIEBEHEERDERS
 process.env.DATAVERSE_URL = DV
 process.env.INFORMATIEBEHEERDER_WEBROL_ID = WEBROL
 
@@ -59,24 +59,38 @@ const token = ({ aud = APP, iss = `https://login.microsoftonline.com/${TENANT}/v
     .setExpirationTime('10m')
     .sign(sleutel)
 
-const groepRoute = (isIb) => [
-  ['POST', new RegExp(`/users/${OID}/checkMemberGroups$`), (_u, body) => {
-    assert.deepEqual(body, { groupIds: [GROEP] })
-    return [200, { value: isIb ? [GROEP] : [] }]
-  }],
+// Webrol Informatiebeheerder in Dataverse (contactpersonen) + het Entra-account uit Graph.
+const webrolRoutes = ({ ibEmail = 'mehmet.bakker@zaans.nl', mail = 'Mehmet.Bakker@zaans.nl', otherMails = [], proxyAddresses = [] } = {}) => [
+  ['GET', new RegExp(`powerpagecomponents\\(${WEBROL}\\)/powerpagecomponent_mspp_webrole_contact`), () => [200, {
+    value: [{ fullname: 'Iemand Anders', emailaddress1: 'anders@zaans.nl' }, { fullname: 'Mehmet Bakker', emailaddress1: ibEmail }],
+  }]],
+  ['GET', new RegExp(`graph\\.microsoft\\.com/v1\\.0/users/${OID}\\?`), () => [200, { id: OID, userPrincipalName: 'mbakker@zaans.onmicrosoft.com', mail, otherMails, proxyAddresses }]],
 ]
 
-test('informatiebeheerder met geldig Entra-token komt erdoor', async () => {
-  nep(groepRoute(true))
+test('informatiebeheerder (webrol, gekoppeld op e-mailadres) met geldig Entra-token komt erdoor', async () => {
+  const aanroepen = nep(webrolRoutes())
   const door = await controleerInformatiebeheerder(`Bearer ${await token()}`)
   assert.deepEqual(door, { oid: OID, naam: 'Mehmet Bakker', email: 'm@zaans.nl' })
+  await controleerInformatiebeheerder(`Bearer ${await token()}`)
+  assert.equal(aanroepen.length, 2, 'tweede keer uit de cache')
 })
 
-test('geen lid van de groep 403; zonder token, andere app, andere tenant, zonder scope of valse sleutel 401', async () => {
-  nep(groepRoute(false))
+test('webrol gekoppeld via UPN, otherMails of SMTP-alias telt ook mee', async () => {
+  nep(webrolRoutes({ ibEmail: 'MBakker@zaans.onmicrosoft.com', mail: null }))
+  await controleerInformatiebeheerder(`Bearer ${await token()}`)
+  resetCaches()
+  nep(webrolRoutes({ ibEmail: 'mehmet@prive.nl', otherMails: ['mehmet@prive.nl'] }))
+  await controleerInformatiebeheerder(`Bearer ${await token()}`)
+  resetCaches()
+  nep(webrolRoutes({ ibEmail: 'm.bakker@zaans.nl', proxyAddresses: ['SMTP:Mehmet.Bakker@zaans.nl', 'smtp:M.Bakker@zaans.nl', 'x500:/o=iets'] }))
+  await controleerInformatiebeheerder(`Bearer ${await token()}`)
+})
+
+test('geen webrol 403 (ook al staat het adres in de naam van het token); zonder token, andere app, andere tenant, zonder scope of valse sleutel 401', async () => {
+  nep(webrolRoutes({ ibEmail: 'm@zaans.nl' }))
   await assert.rejects(controleerInformatiebeheerder(`Bearer ${await token()}`), (e) => e instanceof GeenToegang && e.status === 403)
   resetCaches()
-  nep(groepRoute(true))
+  nep(webrolRoutes())
   const is401 = (e) => e instanceof GeenToegang && e.status === 401
   await assert.rejects(controleerInformatiebeheerder(undefined), is401)
   await assert.rejects(controleerInformatiebeheerder(`Bearer ${await token({ aud: 'iets-anders' })}`), is401)
