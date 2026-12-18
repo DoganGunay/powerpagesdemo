@@ -60,11 +60,11 @@ const token = ({ aud = APP, iss = `https://login.microsoftonline.com/${TENANT}/v
     .sign(sleutel)
 
 // Webrol Informatiebeheerder in Dataverse (contactpersonen) + het Entra-account uit Graph.
-const webrolRoutes = ({ ibEmail = 'mehmet.bakker@zaans.nl', mail = 'Mehmet.Bakker@zaans.nl', otherMails = [] } = {}) => [
+const webrolRoutes = ({ ibEmail = 'mehmet.bakker@zaans.nl', mail = 'Mehmet.Bakker@zaans.nl', otherMails = [], proxyAddresses = [] } = {}) => [
   ['GET', new RegExp(`powerpagecomponents\\(${WEBROL}\\)/powerpagecomponent_mspp_webrole_contact`), () => [200, {
     value: [{ fullname: 'Iemand Anders', emailaddress1: 'anders@zaans.nl' }, { fullname: 'Mehmet Bakker', emailaddress1: ibEmail }],
   }]],
-  ['GET', new RegExp(`graph\\.microsoft\\.com/v1\\.0/users/${OID}\\?`), () => [200, { id: OID, userPrincipalName: 'mbakker@zaans.onmicrosoft.com', mail, otherMails }]],
+  ['GET', new RegExp(`graph\\.microsoft\\.com/v1\\.0/users/${OID}\\?`), () => [200, { id: OID, userPrincipalName: 'mbakker@zaans.onmicrosoft.com', mail, otherMails, proxyAddresses }]],
 ]
 
 test('informatiebeheerder (webrol, gekoppeld op e-mailadres) met geldig Entra-token komt erdoor', async () => {
@@ -75,11 +75,14 @@ test('informatiebeheerder (webrol, gekoppeld op e-mailadres) met geldig Entra-to
   assert.equal(aanroepen.length, 2, 'tweede keer uit de cache')
 })
 
-test('webrol gekoppeld via UPN of otherMails telt ook mee', async () => {
+test('webrol gekoppeld via UPN, otherMails of SMTP-alias telt ook mee', async () => {
   nep(webrolRoutes({ ibEmail: 'MBakker@zaans.onmicrosoft.com', mail: null }))
   await controleerInformatiebeheerder(`Bearer ${await token()}`)
   resetCaches()
   nep(webrolRoutes({ ibEmail: 'mehmet@prive.nl', otherMails: ['mehmet@prive.nl'] }))
+  await controleerInformatiebeheerder(`Bearer ${await token()}`)
+  resetCaches()
+  nep(webrolRoutes({ ibEmail: 'm.bakker@zaans.nl', proxyAddresses: ['SMTP:Mehmet.Bakker@zaans.nl', 'smtp:M.Bakker@zaans.nl', 'x500:/o=iets'] }))
   await controleerInformatiebeheerder(`Bearer ${await token()}`)
 })
 

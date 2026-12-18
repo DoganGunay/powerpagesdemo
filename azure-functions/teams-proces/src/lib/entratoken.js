@@ -54,8 +54,10 @@ const isInformatiebeheerder = async (oid) => {
   const personen = await haalIbLijst()
   let ib = personen.some((p) => String(p.entraId ?? '').toLowerCase() === oid)
   if (!ib) {
-    const { body } = await graph('GET', `/users/${oid}?$select=id,userPrincipalName,mail,otherMails`)
-    const adressen = [body?.userPrincipalName, body?.mail, ...(body?.otherMails ?? [])]
+    const { body } = await graph('GET', `/users/${oid}?$select=id,userPrincipalName,mail,otherMails,proxyAddresses`)
+    // proxyAddresses: SMTP-aliassen ("SMTP:" = primair, "smtp:" = alias), zoals bij het opzoeken van eigenaren.
+    const aliassen = (body?.proxyAddresses ?? []).filter((a) => /^smtp:/i.test(a)).map((a) => a.slice(5))
+    const adressen = [body?.userPrincipalName, body?.mail, ...(body?.otherMails ?? []), ...aliassen]
       .filter(Boolean)
       .map((a) => String(a).toLowerCase())
     ib = personen.some((p) => p.upn && adressen.includes(String(p.upn).toLowerCase()))
