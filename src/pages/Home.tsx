@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { useSjablonen } from '../sjablonen'
@@ -43,68 +44,54 @@ export default function Home() {
 
   return (
     <div className="container">
-      <section className="hero">
+      <section className="welkom">
         <div>
-          <p style={{ textTransform: 'uppercase', letterSpacing: '0.08em', fontSize: '0.78rem', fontWeight: 600, margin: '0 0 12px' }}>
-            {user ? `Welkom, ${user.firstName ?? displayName(user)}` : 'Samenwerken in Microsoft Teams'}
-          </p>
+          <p className="groet">{user ? `Welkom, ${user.firstName ?? displayName(user)}` : 'Samenwerken in Microsoft Teams'}</p>
           <h1>Een Teams-team voor je afdeling, project of overleg</h1>
-          <p>
+          <p className="intro">
             Vraag in een paar stappen een nieuw team aan. Informatiebeheer controleert je aanvraag en zorgt dat het team
             volgens de afspraken wordt ingericht.
           </p>
-          <div className="row" style={{ marginTop: 24 }}>
+          <div className="row">
             {user ? (
               <>
-                <Link to="/aanvragen/nieuw" className="btn btn-lg btn-light"><Icon name="plus" /> Team aanvragen</Link>
+                <Link to="/aanvragen/nieuw" className="btn btn-lg btn-primary"><Icon name="plus" /> Team aanvragen</Link>
                 {beheerder ? (
-                  <Link to="/beheer" className="btn btn-lg btn-outline-light"><Icon name="board" /> Naar beoordelen</Link>
+                  <Link to="/beheer" className="btn btn-lg"><Icon name="board" /> Naar beoordelen</Link>
                 ) : (
-                  <Link to="/aanvragen" className="btn btn-lg btn-outline-light">Mijn aanvragen</Link>
+                  <Link to="/aanvragen" className="btn btn-lg">Mijn aanvragen</Link>
                 )}
               </>
             ) : (
-              <button className="btn btn-lg btn-light" onClick={() => login()}>Aanmelden met je ziekenhuisaccount</button>
+              <button className="btn btn-lg btn-primary" onClick={() => login()}>Aanmelden met je ziekenhuisaccount</button>
             )}
           </div>
         </div>
-        <div className="hero-visual" aria-hidden="true">
-          {[
-            { n: 'PRJ - Nieuwbouw SEH', s: 'nieuw' as const },
-            { n: 'OVL - Medicatieveiligheid', s: 'inBehandeling' as const },
-            { n: 'SAM - Hartfalenpoli', s: 'vrijgegeven' as const },
-          ].map((c) => (
-            <div className="mini-card" key={c.n}>
-              <span className="team-tile">{c.n.slice(0, 3)}</span>
-              <div style={{ flex: 1 }}>
-                <div className="t">{c.n}</div>
-                <div className="s">Microsoft Teams</div>
-              </div>
-              <StatusBadge status={c.s} />
-            </div>
-          ))}
+
+        <div className="routebord">
+          <div className="routebord-kop">
+            <h2>Zo loopt je aanvraag</h2>
+            <span>{PROCES_STAPPEN.length} stappen</span>
+          </div>
+          <ol>
+            {PROCES_STAPPEN.map((key, i) => {
+              const s = statusDef(key)
+              return (
+                <li className="route" key={key} style={{ '--col': `var(--s-${key})`, '--i': i } as CSSProperties}>
+                  <span className="nr" aria-hidden="true">{i + 1}</span>
+                  <span>
+                    <span className="naam">
+                      {s.label}
+                      {s.automatisch && <span className="auto">gaat vanzelf</span>}
+                    </span>
+                    <span className="uitleg">{s.uitleg}</span>
+                  </span>
+                </li>
+              )
+            })}
+          </ol>
         </div>
       </section>
-
-      <div className="section-head">
-        <div>
-          <h2>Zo werkt het</h2>
-          <p className="muted" style={{ margin: 0 }}>Elke aanvraag doorloopt dezelfde stappen.</p>
-        </div>
-      </div>
-      <div className="steps-strip">
-        {PROCES_STAPPEN.map((key, i) => {
-          const s = statusDef(key)
-          return (
-            <div className="step-tile" key={key}>
-              <span className="bar" style={{ background: `var(--s-${key})` }} />
-              <span className="n">Stap {i + 1}</span>
-              <h3>{s.label}</h3>
-              <p>{s.uitleg}</p>
-            </div>
-          )
-        })}
-      </div>
 
       {user && (
         <>
