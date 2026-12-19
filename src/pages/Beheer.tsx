@@ -4,7 +4,7 @@ import { Icon } from '../components/Icon'
 import { useSjablonen } from '../sjablonen'
 import {
   AFDELINGEN, AFSLUIT_KOLOMMEN, BORD_KOLOMMEN, STATUS_OVERGANGEN, isAfsluitAfwijzing, kiesbareStatussen, label, langsteTermijn,
-  magNaarStatus, statusDef, verwijderreden,
+  aanmakenMislukt, magNaarStatus, statusDef, verwijderreden,
 } from '../data/options'
 import { aanvraagService } from '../services/aanvraagService'
 import { initials } from '../services/auth'
@@ -49,7 +49,7 @@ export default function Beheer() {
 
   const verplaats = async (a: Aanvraag, status: StatusKey, notitie?: string) => {
     if (a.status === status) return
-    if (!magNaarStatus(a.status, status, a.afsluitwijze)) {
+    if (!magNaarStatus(a.status, status, a.afsluitwijze, aanmakenMislukt(a))) {
       melding(
         a.status === 'afsluitenAangevraagd' && (status === 'archiveren' || status === 'verwijderen')
           ? `De eigenaar vroeg om ${a.afsluitwijze === 'verwijderen' ? 'verwijderen' : 'archiveren'}; keur dat goed of wijs het verzoek af.`
@@ -95,7 +95,7 @@ export default function Beheer() {
   }
 
   const gesleept = sleepId ? items.find((x) => x.id === sleepId) : undefined
-  const magDrop = (key: StatusKey) => !!gesleept && magNaarStatus(gesleept.status, key, gesleept.afsluitwijze) && gesleept.status !== key
+  const magDrop = (key: StatusKey) => !!gesleept && magNaarStatus(gesleept.status, key, gesleept.afsluitwijze, aanmakenMislukt(gesleept)) && gesleept.status !== key
 
   const openstaand = items.filter((a) => a.status === 'nieuw').length
   const teams = items.filter((a) => a.status === 'vrijgegeven' || a.status === 'gearchiveerd' || a.status === 'verwijderd').length
@@ -153,7 +153,7 @@ export default function Beheer() {
         <div>
           <h1 style={{ margin: 0 }}>Aanvragen beoordelen</h1>
           <p className="muted" style={{ margin: 0 }}>
-            Sleep een kaart naar de volgende stap of open de aanvraag om deze te controleren. Een aanvraag gaat steeds één stap verder; alleen van In behandeling kan hij terug naar Nieuwe aanvraag.
+            Sleep een kaart naar de volgende stap of open de aanvraag om deze te controleren. Een aanvraag gaat steeds één stap verder; alleen van In behandeling kan hij terug naar Nieuwe aanvraag, en na een mislukte aanmaak terug naar In behandeling.
             {openstaand > 0 && <> Er {openstaand === 1 ? 'wacht 1 nieuwe aanvraag' : `wachten ${openstaand} nieuwe aanvragen`}.</>}
           </p>
         </div>
@@ -242,8 +242,10 @@ function KanbanKaart({
   onStatus: (s: StatusKey) => void
 }) {
   const sj = useSjablonen()
+  const mislukt = aanmakenMislukt(a)
+  const verplaatsbaar = mislukt || STATUS_OVERGANGEN[a.status].length > 0
   return (
-    <article className={`kcard ${dragging ? 'dragging' : ''}`} draggable={STATUS_OVERGANGEN[a.status].length > 0} onDragStart={onDragStart} onDragEnd={onDragEnd}>
+    <article className={`kcard ${dragging ? 'dragging' : ''}`} draggable={verplaatsbaar} onDragStart={onDragStart} onDragEnd={onDragEnd}>
       <div className="row" style={{ gap: 6 }}>
         <span className="k-num">{a.nummer}</span>
         <span className="spacer" />
@@ -254,7 +256,8 @@ function KanbanKaart({
         <span className="tag">{sj.naam(a.sjabloonId)}</span>
         <span className="tag">{label(AFDELINGEN, a.afdeling)}</span>
       </div>
-      {a.status === 'goedgekeurd' && (
+      {mislukt && <span className="tag tag-danger"><Icon name="info" size={12} /> Aanmaken mislukt</span>}
+      {a.status === 'goedgekeurd' && !mislukt && (
         <span className="processing"><span className="spinner" /> Team wordt aangemaakt…</span>
       )}
       {a.status === 'vrijgeven' && (
@@ -291,10 +294,10 @@ function KanbanKaart({
           ))}
         </span>
       </div>
-      {STATUS_OVERGANGEN[a.status].length > 0 && (<>
+      {verplaatsbaar && (<>
         <label className="sr-only" htmlFor={`st-${a.id}`}>Status van {a.naam}</label>
         <select id={`st-${a.id}`} value={a.status} onChange={(e) => onStatus(e.target.value as StatusKey)}>
-          {kiesbareStatussen(a.status, a.afsluitwijze).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+          {kiesbareStatussen(a.status, a.afsluitwijze, mislukt).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
         </select>
       </>)}
     </article>

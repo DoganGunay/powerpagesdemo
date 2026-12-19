@@ -1,6 +1,6 @@
 // Keuzelijsten. De waarden komen overeen met de choice-kolommen in Dataverse
 // (zie dataverse/datamodel.json). Pas ze hier aan als je omgeving andere waarden gebruikt.
-import type { Afsluitwijze, Informatiecategorie, StatusKey, Verwijderreden } from '../types'
+import type { Aanvraag, Afsluitwijze, Informatiecategorie, StatusKey, Verwijderreden } from '../types'
 
 export interface Option {
   value: number
@@ -83,7 +83,8 @@ export const ACHTERGROND_BEZIG: StatusKey[] = ['goedgekeurd', 'vrijgeven', 'arch
 
 /**
  * Toegestane statusovergangen. Een aanvraag schuift steeds één stap op en gaat nooit terug,
- * behalve van In behandeling terug naar Nieuwe aanvraag. Afwijzen kan alleen vanuit In behandeling.
+ * behalve van In behandeling terug naar Nieuwe aanvraag, en van Goedgekeurd terug naar In behandeling als het
+ * aanmaken van het team is mislukt (zie aanmakenMislukt). Afwijzen kan alleen vanuit In behandeling.
  * Goedgekeurd → Aangemaakt en Vrijgeven → Vrijgegeven staan hier niet in: die stappen zet alleen het
  * achtergrondproces, zodra het team is aangemaakt of de eigenaren zijn toegevoegd.
  * Afsluiten: een eigenaar vraagt het aan in Mijn teams (Vrijgegeven → Afsluiten aangevraagd, gezet door het
@@ -105,23 +106,60 @@ export const STATUS_OVERGANGEN: Record<StatusKey, StatusKey[]> = {
   verwijderd: [],
 }
 
+const OPNIEUW_GOEDGEKEURD = 'Opnieuw goedgekeurd.'
+
+/**
+ * Is het aanmaken van het team mislukt? Het achtergrondproces laat de status dan op Goedgekeurd staan en schrijft de
+ * fout in de toelichting. Alleen de laatste melding telt, en alleen als de aanvraag daarna niet opnieuw is goedgekeurd.
+ */
+export const aanmakenMislukt = (a: { status: StatusKey; beoordelingsnotitie?: string }): boolean =>
+  a.status === 'goedgekeurd' && eindigtMetFout(a.beoordelingsnotitie)
+
+const eindigtMetFout = (notitie = ''): boolean => {
+  const start = notitie.lastIndexOf('[Achtergrondproces ')
+  if (start < 0) return false
+  const laatste = notitie.slice(start)
+  return (
+    /^\[[^\]]*\] (Aanmaken van het team is mislukt|Achtergrondproces niet bereikbaar of mislukt \(Failed\))/.test(laatste) &&
+    !laatste.includes(OPNIEUW_GOEDGEKEURD)
+  )
+}
+
+/** Toelichting bij goedkeuren: sluit een eerdere foutmelding af, zodat die niet voor de nieuwe poging geldt. */
+export const notitieBijGoedkeuren = (notitie = ''): string =>
+  eindigtMetFout(notitie) ? `${notitie.trimEnd()}\n\n${OPNIEUW_GOEDGEKEURD}` : notitie
+
+/** Wat er nog ontbreekt voordat een aanvraag kan worden goedgekeurd; dezelfde eisen als in het aanvraagformulier. */
+export const goedkeurFouten = (a: Pick<Aanvraag, 'naam' | 'eigenaren' | 'verantwoordelijke'>, voorvoegsel?: string): string[] => {
+  const naam = a.naam.trim()
+  // "PRJ - Naam": het voorvoegsel telt niet mee. Na trimmen blijft van een lege naam "PRJ -" over.
+  const eigen = voorvoegsel && naam.startsWith(`${voorvoegsel} -`) ? naam.slice(voorvoegsel.length + 2).trim() : naam
+  return [
+    ...(eigen.length < 3 ? ['Geef het team een naam van minimaal 3 tekens.'] : []),
+    ...(!a.verantwoordelijke?.naam ? ['Kies een verantwoordelijke.'] : []),
+    ...(a.eigenaren.length < 2 ? ['Kies minimaal twee eigenaren.'] : []),
+  ]
+}
+
 /** Een afsluitverzoek afwijzen: de informatiebeheerder zet het team terug op Vrijgegeven, met een toelichting. */
 export const isAfsluitAfwijzing = (van: StatusKey, naar: StatusKey) => van === 'afsluitenAangevraagd' && naar === 'vrijgegeven'
 
 /**
  * Mag een aanvraag van `van` naar `naar`? Bij een afsluitverzoek keurt de informatiebeheerder alleen goed wat de
  * eigenaar koos: Archiveren of Verwijderen. (Oudere verzoeken zonder keuze waren archiveringsverzoeken.)
+ * `mislukt`: het aanmaken is mislukt (aanmakenMislukt), dan mag een goedgekeurde aanvraag terug naar In behandeling.
  */
-export const magNaarStatus = (van: StatusKey, naar: StatusKey, afsluitwijze?: Afsluitwijze): boolean => {
+export const magNaarStatus = (van: StatusKey, naar: StatusKey, afsluitwijze?: Afsluitwijze, mislukt = false): boolean => {
   if (van === naar) return true
+  if (mislukt && van === 'goedgekeurd' && naar === 'inBehandeling') return true
   if (!STATUS_OVERGANGEN[van].includes(naar)) return false
   if (van === 'afsluitenAangevraagd' && (naar === 'archiveren' || naar === 'verwijderen')) return naar === (afsluitwijze ?? 'archiveren')
   return true
 }
 
 /** Statussen die je vanuit `van` kunt kiezen (inclusief de huidige), in procesvolgorde. */
-export const kiesbareStatussen = (van: StatusKey, afsluitwijze?: Afsluitwijze): StatusDef[] =>
-  STATUSSEN.filter((s) => magNaarStatus(van, s.key, afsluitwijze))
+export const kiesbareStatussen = (van: StatusKey, afsluitwijze?: Afsluitwijze, mislukt = false): StatusDef[] =>
+  STATUSSEN.filter((s) => magNaarStatus(van, s.key, afsluitwijze, mislukt))
 
 /** Vanaf Goedgekeurd liggen de gegevens vast; ook een afgewezen aanvraag is niet meer te wijzigen. */
 export const isBewerkbaar = (status: StatusKey): boolean => status === 'nieuw' || status === 'inBehandeling'

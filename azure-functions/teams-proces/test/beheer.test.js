@@ -232,6 +232,20 @@ test('privékanaal krijgt de teameigenaren, dubbele naam wordt geweigerd', async
 })
 
 // ── Siteadres ──
+test('team is te openen als Graph de site na een adreswijziging tijdelijk weigert (401)', async () => {
+  nep([
+    ['GET', new RegExp(`/groups/${TEAM}/sites/root`), () => [401, { error: { code: 'unauthenticated', message: 'Unauthenticated' } }]],
+    ['GET', new RegExp(`/teams/${TEAM}\\?`), () => [200, { displayName: 'Nieuw', visibility: 'private', isArchived: false }]],
+    ['GET', new RegExp(`/groups/${TEAM}\\?`), () => [200, { id: TEAM, description: '' }]],
+    ['GET', new RegExp(`/teams/${TEAM}/(members|channels)`), () => [200, { value: [] }]],
+    ['GET', new RegExp(`/teams/${TEAM}/primaryChannel`), () => [200, { id: 'k' }]],
+  ])
+  const team = await beheer.haalTeam(TEAM)
+  assert.equal(team.naam, 'Nieuw')
+  assert.equal(team.siteUrl, undefined)
+  await assert.rejects(beheer.wijzigSiteAdres(TEAM, { nieuweNaam: 'Ander' }, DOOR), /nu niet te lezen/)
+})
+
 test('siteNaam maakt een geldig adresdeel', () => {
   assert.equal(beheer.siteNaam('PRJ - EPD migratie'), 'PRJ-EPD-migratie')
   assert.equal(beheer.siteNaam('Kennis: Hart & Vaat (é)'), 'Kennis-Hart-Vaat-e')

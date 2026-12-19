@@ -1,8 +1,9 @@
 // Toegang tot Teams-aanvragen. Binnen Power Pages gaat dit via de Web API naar Dataverse;
 // lokaal (npm run dev) draait een demo-opslag in localStorage met voorbeelddata.
-import type { Aanvraag, Afsluitverzoek, Afsluitwijze, Informatiecategorie, MijnTeam, NieuweAanvraag, StatusKey } from '../types'
+import type { Aanvraag, Afsluitverzoek, Informatiecategorie, MijnTeam, NieuweAanvraag, StatusKey } from '../types'
 import {
   AFSLUITWIJZE, STATUSSEN, bewarenTot, TEAM_STATUSSEN, VERWIJDERREDENEN, afsluitwijzeFromValue, isBewerkbaar, magNaarStatus, statusDef,
+  aanmakenMislukt, goedkeurFouten, notitieBijGoedkeuren,
   statusFromValue, verwijderredenFromValue,
 } from '../data/options'
 import { getCurrentUser, isPowerPages, displayName } from './auth'
@@ -173,10 +174,12 @@ const dataverseService: AanvraagService = {
   async wijzigStatus(id, status, notitie) {
     const huidig = await dataverseService.ophalen(id)
     if (!huidig) throw new Error('Aanvraag niet gevonden')
-    controleerOvergang(huidig.status, status, huidig.afsluitwijze)
+    controleerOvergang(huidig, status)
+    const goedkeuren = status === 'goedgekeurd' && huidig.status !== 'goedgekeurd'
+    if (goedkeuren) notitie = notitieBijGoedkeuren(notitie ?? huidig.beoordelingsnotitie)
     const row = toRow({ status, ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}) })
     if (status === 'vrijgeven') Object.assign(row, vrijgeverVelden())
-    if (status === 'goedgekeurd' && huidig.status !== 'goedgekeurd') row.zs_teaminstellingen = await teaminstellingenVoor(huidig.sjabloonId)
+    if (goedkeuren) row.zs_teaminstellingen = await teaminstellingenVoor(huidig)
     await powerPagesFetch(`/_api/${ENTITY_SET}(${id})`, { method: 'PATCH', body: JSON.stringify(row) })
   },
   async bijwerken(id, velden) {
@@ -229,17 +232,20 @@ function vrijgeverVelden(): Row {
 
 /**
  * Bij Goedkeuren legt het portaal de Teams-instellingen van het sjabloon vast in de aanvraag. Het achtergrondproces
- * maakt het team daarmee aan, ook als het sjabloon daarna nog verandert of wordt gedeactiveerd.
+ * maakt het team daarmee aan, ook als het sjabloon daarna nog verandert of wordt gedeactiveerd. Een onvolledige
+ * aanvraag wordt geweigerd: na Goedkeuren liggen de gegevens vast en zou het aanmaken mislukken.
  */
-async function teaminstellingenVoor(sjabloonId: string): Promise<string> {
-  const sjabloon = (await sjabloonService.lijst()).find((s) => s.id === sjabloonId)
+async function teaminstellingenVoor(aanvraag: Aanvraag): Promise<string> {
+  const sjabloon = (await sjabloonService.lijst()).find((s) => s.id === aanvraag.sjabloonId)
   if (!sjabloon) throw new Error('Deze aanvraag heeft geen (bestaand) type team. Kies eerst een type team en sla de aanvraag op.')
+  const fouten = goedkeurFouten(aanvraag, sjabloon.voorvoegsel)
+  if (fouten.length) throw new Error(`Goedkeuren kan nog niet. ${fouten.join(' ')}`)
   return JSON.stringify(naarGraph(sjabloon.instellingen))
 }
 
-function controleerOvergang(van: StatusKey, naar: StatusKey, afsluitwijze?: Afsluitwijze) {
-  if (!magNaarStatus(van, naar, afsluitwijze))
-    throw new Error(`Van "${statusDef(van).label}" kan een aanvraag niet naar "${statusDef(naar).label}".`)
+function controleerOvergang(huidig: Aanvraag, naar: StatusKey) {
+  if (!magNaarStatus(huidig.status, naar, huidig.afsluitwijze, aanmakenMislukt(huidig)))
+    throw new Error(`Van "${statusDef(huidig.status).label}" kan een aanvraag niet naar "${statusDef(naar).label}".`)
 }
 
 // ── Demo-opslag (lokaal) ────────────────────────────────────────────────────
@@ -329,12 +335,14 @@ const demoService: AanvraagService = {
   async wijzigStatus(id, status, notitie) {
     const huidig = load().find((a) => a.id === id)
     if (!huidig) throw new Error('Aanvraag niet gevonden')
-    controleerOvergang(huidig.status, status, huidig.afsluitwijze)
+    controleerOvergang(huidig, status)
     const user = getCurrentUser()
+    const goedkeuren = status === 'goedgekeurd' && huidig.status !== 'goedgekeurd'
+    if (goedkeuren) notitie = notitieBijGoedkeuren(notitie ?? huidig.beoordelingsnotitie)
     await demoBewaar(id, {
       status,
       ...(notitie !== undefined ? { beoordelingsnotitie: notitie } : {}),
-      ...(status === 'goedgekeurd' && huidig.status !== 'goedgekeurd' ? { teaminstellingen: await teaminstellingenVoor(huidig.sjabloonId) } : {}),
+      ...(goedkeuren ? { teaminstellingen: await teaminstellingenVoor(huidig) } : {}),
       ...(status === 'vrijgeven'
         ? { vrijgegevenDoorNaam: user ? displayName(user) : undefined, vrijgegevenDoorEmail: user?.email, vrijgegevenOp: new Date().toISOString() }
         : {}),

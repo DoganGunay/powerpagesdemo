@@ -77,9 +77,12 @@ export const haalKanalen = async (teamId) => {
     .sort((a, b) => (a.algemeen ? -1 : b.algemeen ? 1 : a.naam.localeCompare(b.naam, 'nl')))
 }
 
-/** Adres van de SharePoint-site van de groep, of undefined als die (nog) niet te lezen is. */
+/**
+ * Adres van de SharePoint-site van de groep, of undefined als die (nog) niet te lezen is. Na het wijzigen van het
+ * siteadres geeft Graph hier tijdelijk 401, ook met geldige rechten; het team moet dan gewoon te openen zijn.
+ */
 export const haalSiteUrl = async (teamId) => {
-  const res = await graph('GET', `/groups/${teamId}/sites/root?$select=webUrl`, undefined, { toegestaan: [403, 404] })
+  const res = await graph('GET', `/groups/${teamId}/sites/root?$select=webUrl`, undefined, { toegestaan: [401, 403, 404] })
   return res.status === 200 ? res.body?.webUrl : undefined
 }
 
@@ -411,7 +414,7 @@ export const wijzigSiteAdres = async (teamId, { nieuweNaam, alleenControleren },
   const naam = siteNaam(nieuweNaam)
   if (!naam || naam !== String(nieuweNaam ?? '')) throw new InvoerFout('Gebruik alleen letters, cijfers, - en _ (geen spaties)')
   const huidig = await haalSiteUrl(id)
-  if (!huidig) throw new InvoerFout('De SharePoint-site van dit team is niet gevonden')
+  if (!huidig) throw new InvoerFout('De SharePoint-site van dit team is nu niet te lezen. Is het adres net gewijzigd, probeer het dan later opnieuw.')
   const nieuw = doelUrl(huidig, naam)
   if (nieuw.toLowerCase() === huidig.toLowerCase()) throw new InvoerFout('Dit is al het huidige adres')
   const vrij = !(await siteBestaat(nieuw))
