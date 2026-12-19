@@ -1,7 +1,7 @@
 // De losse stappen (activity functions) van het aanmaken van een team via Microsoft Graph.
 // Elke stap is los te herhalen: de orchestrator roept ze aan met een retrybeleid.
 import { graph, alles, eigenaarLid, odataTekst, GRAPH } from './graph.js'
-import { hoortBijAanvraag, teamBeschrijving, leesPersonenLijst, teamEigenaren, langsteTermijn } from './aanvraag.js'
+import { EXTENSIE, groepHoortBijAanvraag, hoortBijAanvraag, zonderMarkering, teamBeschrijving, leesPersonenLijst, teamEigenaren, langsteTermijn } from './aanvraag.js'
 import { haalWebrolContacten, haalAanvraag, registreerEigenaren, haalCategorieen } from './dataverse.js'
 
 const ZICHTBAARHEID = () => (process.env.TEAMS_ZICHTBAARHEID === 'public' ? 'public' : 'private')
@@ -72,9 +72,9 @@ export const bepaalInformatiebeheerders = async () => {
  */
 export const zoekBestaandTeam = async (aanvraag) => {
   const filter = `displayName eq '${odataTekst(aanvraag.naam)}'`
-  const groepen = await alles(`/groups?$filter=${encodeURIComponent(filter)}&$select=id,description,resourceProvisioningOptions`)
+  const groepen = await alles(`/groups?$filter=${encodeURIComponent(filter)}&$select=id,description,resourceProvisioningOptions&$expand=extensions`)
   const teams = groepen.filter((g) => (g.resourceProvisioningOptions ?? []).includes('Team'))
-  const eigen = teams.find((g) => hoortBijAanvraag(g.description, aanvraag.aanvraagId))
+  const eigen = teams.find((g) => groepHoortBijAanvraag(g, aanvraag.aanvraagId))
   if (eigen) return { teamId: eigen.id }
   return teams.length ? { conflict: true } : {}
 }
@@ -172,6 +172,21 @@ export const maakKanaal = async ({ teamId, kanaal, eigenaar }) => {
 export const voegKanaalEigenaarToe = ({ teamId, kanaalId, eigenaar }) =>
   maakEigenaar(`/teams/${teamId}/channels/${kanaalId}/members`, eigenaar.entraId)
 
+/**
+ * Legt de aanvraag vast in een extensie op de groep en haalt daarna de technische markering uit de teambeschrijving
+ * (Teams neemt die ook over in het kanaal Algemeen). De beschrijving wijzigt pas als de extensie er staat.
+ */
+export const legAanvraagVast = async ({ teamId, aanvraagId }) => {
+  const pad = `/groups/${teamId}/extensions`
+  const inhoud = { '@odata.type': '#microsoft.graph.openTypeExtension', extensionName: EXTENSIE, aanvraagId }
+  const { status } = await graph('GET', `${pad}/${EXTENSIE}`, undefined, { toegestaan: [404] })
+  if (status === 404) await graph('POST', pad, inhoud)
+  else await graph('PATCH', `${pad}/${EXTENSIE}`, inhoud)
+  const { body } = await graph('GET', `/teams/${teamId}?$select=id,description`)
+  const schoon = zonderMarkering(body?.description)
+  if (schoon !== (body?.description ?? '')) await graph('PATCH', `/teams/${teamId}`, { description: schoon })
+}
+
 /** @returns {{ teamId: string, teamUrl: string }} */
 export const teamGegevens = async (teamId) => {
   const { body } = await graph('GET', `/teams/${teamId}?$select=id,webUrl`)
@@ -217,16 +232,16 @@ export const bepaalBewaartermijn = async (categorieen) => {
 /**
  * Verwijdert het team door de Microsoft 365-groep te verwijderen (DELETE /groups/{id}); daarmee gaan ook de
  * gesprekken, de SharePoint-site en de mailbox weg. Een beheerder kan de groep 30 dagen herstellen.
- * Alleen een groep met de markering van deze aanvraag in de beschrijving wordt verwijderd, zodat een verkeerde
+ * Alleen een groep met de extensie of de markering van deze aanvraag wordt verwijderd, zodat een verkeerde
  * team-id nooit een ander team raakt. Bestaat de groep niet meer (herhaalde poging), dan is dat goed.
  * @returns {{ verwijderd: true, alWeg?: true }}
  */
 export const verwijderTeam = async ({ teamId, aanvraagId }) => {
-  const { status, body } = await graph('GET', `/groups/${teamId}?$select=id,description,resourceProvisioningOptions`, undefined, {
+  const { status, body } = await graph('GET', `/groups/${teamId}?$select=id,description,resourceProvisioningOptions&$expand=extensions`, undefined, {
     toegestaan: [404],
   })
   if (status === 404) return { verwijderd: true, alWeg: true }
-  if (!hoortBijAanvraag(body?.description, aanvraagId)) {
+  if (!groepHoortBijAanvraag(body, aanvraagId)) {
     // De beschrijving van de groep kan na het aanmaken zijn aangepast; die van het team ook bekijken.
     const team = await graph('GET', `/teams/${teamId}?$select=id,description`, undefined, { toegestaan: [404] })
     if (!hoortBijAanvraag(team.body?.description, aanvraagId))

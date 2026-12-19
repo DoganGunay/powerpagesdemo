@@ -4,10 +4,9 @@
 // uitvoerder ziet.
 import { graph, alles, deps, eigenaarLid, gebruikerBind, odataTekst } from './graph.js'
 import { dataverse, registreerEigenaren } from './dataverse.js'
-import { kanaalNaam, teamEigenaren, InvoerFout } from './aanvraag.js'
+import { kanaalNaam, teamEigenaren, InvoerFout, aanvraagIdVanGroep, zonderMarkering } from './aanvraag.js'
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const MARKERING = /\[aanvraag:([0-9a-f-]{36})\]/i
 const LIJST_CACHE_MS = 2 * 60 * 1000
 
 export const PRIVACY = { prive: 'private', openbaar: 'public' }
@@ -17,9 +16,6 @@ export const controleerId = (id, wat = 'team') => {
   if (!GUID.test(String(id ?? ''))) throw new InvoerFout(`Ongeldig ${wat}-id`)
   return String(id).toLowerCase()
 }
-
-/** Id van de aanvraag uit de markering in de teambeschrijving, of undefined (team niet via het portaal). */
-export const aanvraagIdUit = (beschrijving) => MARKERING.exec(String(beschrijving ?? ''))?.[1]?.toLowerCase()
 
 // ── Overzicht ──────────────────────────────────────────────────────────────
 
@@ -33,17 +29,17 @@ export const lijstTeams = async ({ vernieuw = false } = {}) => {
   if (!vernieuw && lijstCache && lijstCache.tot > Date.now()) return lijstCache.teams
   const groepen = await alles(
     "/groups?$filter=resourceProvisioningOptions/Any(x:x eq 'Team')" +
-      '&$select=id,displayName,description,visibility,createdDateTime,mail&$top=999',
+      '&$select=id,displayName,description,visibility,createdDateTime,mail&$expand=extensions&$top=999',
   )
   const teams = groepen
     .map((g) => ({
       id: g.id,
       naam: g.displayName ?? '',
-      omschrijving: (g.description ?? '').replace(MARKERING, '').trim(),
+      omschrijving: zonderMarkering(g.description),
       privacy: privacyUitGraph(g.visibility),
       aangemaakt: g.createdDateTime,
       mail: g.mail,
-      aanvraagId: aanvraagIdUit(g.description),
+      aanvraagId: aanvraagIdVanGroep(g),
     }))
     .sort((a, b) => a.naam.localeCompare(b.naam, 'nl'))
   lijstCache = { teams, tot: Date.now() + LIJST_CACHE_MS }
@@ -70,7 +66,7 @@ export const haalKanalen = async (teamId) => {
     .map((c) => ({
       id: c.id,
       naam: c.displayName,
-      omschrijving: c.description ?? '',
+      omschrijving: zonderMarkering(c.description),
       type: c.membershipType === 'private' ? 'prive' : c.membershipType === 'shared' ? 'gedeeld' : 'standaard',
       algemeen: c.id === primair,
     }))
@@ -90,12 +86,12 @@ export const haalTeam = async (teamId) => {
   const id = controleerId(teamId)
   const [{ body: team }, { body: groep }, leden, kanalen, siteUrl] = await Promise.all([
     graph('GET', `/teams/${id}?$select=id,displayName,description,visibility,isArchived,webUrl`),
-    graph('GET', `/groups/${id}?$select=id,description,mail,createdDateTime`),
+    graph('GET', `/groups/${id}?$select=id,description,mail,createdDateTime&$expand=extensions`),
     haalLeden(id),
     haalKanalen(id),
     haalSiteUrl(id),
   ])
-  const aanvraagId = aanvraagIdUit(groep?.description)
+  const aanvraagId = aanvraagIdVanGroep(groep)
   let aanvraag
   if (aanvraagId) {
     aanvraag = await dataverse('GET', `zs_teamsaanvraags(${aanvraagId})?$select=zs_teamsaanvraagid,zs_nummer`).then(
@@ -106,7 +102,7 @@ export const haalTeam = async (teamId) => {
   return {
     id,
     naam: team.displayName,
-    omschrijving: (team.description ?? '').replace(MARKERING, '').trim(),
+    omschrijving: zonderMarkering(team.description),
     privacy: privacyUitGraph(team.visibility),
     gearchiveerd: Boolean(team.isArchived),
     teamsUrl: team.webUrl,
@@ -167,8 +163,8 @@ export const haalLogboek = async (teamId) => {
 /** Mijn teams in het portaal bijwerken als het team bij een aanvraag hoort. Geeft een waarschuwing of undefined terug. */
 const werkAanvraagEigenarenBij = async (teamId, wijzig) => {
   try {
-    const { body: groep } = await graph('GET', `/groups/${teamId}?$select=description`)
-    const aanvraagId = aanvraagIdUit(groep?.description)
+    const { body: groep } = await graph('GET', `/groups/${teamId}?$select=description&$expand=extensions`)
+    const aanvraagId = aanvraagIdVanGroep(groep)
     if (!aanvraagId) return undefined
     const rij = await dataverse(
       'GET',
@@ -202,14 +198,18 @@ const eigenaarErbij = async (teamId, persoon) => {
 }
 
 const eigenaarEraf = async (teamId, persoon) => {
+  // De koppeling staat op het e-mailadres uit de aanvraag; dat kan afwijken van het mailadres in Entra.
+  const adressen = new Set(persoon.email ? [persoon.email] : [])
   const r = await werkAanvraagEigenarenBij(teamId, (lijst) => {
-    const rest = lijst.filter((a) => !zelfde(a, persoon.email, persoon.entraId))
-    return rest.length === lijst.length ? undefined : rest
+    const weg = lijst.filter((a) => zelfde(a, persoon.email, persoon.entraId))
+    for (const a of weg) if (a?.email) adressen.add(String(a.email).trim().toLowerCase())
+    return weg.length ? lijst.filter((a) => !weg.includes(a)) : undefined
   })
-  if (r?.aanvraagId && persoon.email) {
+  if (r?.aanvraagId) {
     // Koppeling voor Mijn teams weghalen. De verantwoordelijke blijft (die staat los van de eigenarenlijst).
-    if (String(r.rij.zs_verantwoordelijkeemail ?? '').toLowerCase() !== persoon.email) {
-      const filter = encodeURIComponent(`_zs_aanvraag_value eq ${r.aanvraagId} and zs_email eq '${odataTekst(persoon.email)}'`)
+    for (const email of adressen) {
+      if (String(r.rij.zs_verantwoordelijkeemail ?? '').toLowerCase() === email) continue
+      const filter = encodeURIComponent(`_zs_aanvraag_value eq ${r.aanvraagId} and zs_email eq '${odataTekst(email)}'`)
       const rijen = (await dataverse('GET', `zs_teameigenaars?$select=zs_teameigenaarid&$filter=${filter}`).catch(() => undefined))?.value ?? []
       for (const x of rijen) await dataverse('DELETE', `zs_teameigenaars(${x.zs_teameigenaarid})`).catch(() => undefined)
     }
@@ -240,6 +240,11 @@ const vindLid = async (teamId, lidId) => {
   const leden = await haalLeden(teamId)
   const lid = leden.find((l) => l.id === lidId)
   if (!lid) throw new InvoerFout('Deze persoon is geen lid (meer) van het team')
+  if (!lid.email && lid.userId) {
+    // Een account zonder mailbox heeft in Teams geen e-mailadres; dan de aanmeldnaam gebruiken.
+    const { body } = await graph('GET', `/users/${lid.userId}?$select=mail,userPrincipalName`, undefined, { toegestaan: [403, 404] })
+    lid.email = String(body?.mail ?? body?.userPrincipalName ?? '').toLowerCase()
+  }
   return { lid, eigenaren: leden.filter((l) => l.rol === 'eigenaar') }
 }
 
@@ -276,6 +281,18 @@ export const verwijderLid = async (teamId, lidId, door) => {
   return { waarschuwingen: waarschuwingen.filter(Boolean) }
 }
 
+/** De nieuwe naam ook in de aanvraag zetten, zodat Mijn teams en het bord hem tonen. Geeft een waarschuwing of undefined. */
+const werkAanvraagNaamBij = async (teamId, naam) => {
+  try {
+    const { body: groep } = await graph('GET', `/groups/${teamId}?$select=description&$expand=extensions`)
+    const aanvraagId = aanvraagIdVanGroep(groep)
+    if (aanvraagId) await dataverse('PATCH', `zs_teamsaanvraags(${aanvraagId})`, { zs_naam: naam })
+    return undefined
+  } catch (e) {
+    return `Naam van het team is gewijzigd, maar niet in de aanvraag: ${e.message}`
+  }
+}
+
 // ── Naam en privacy ───────────────────────────────────────────────────────
 
 export const wijzigTeam = async (teamId, { naam, privacy }, door) => {
@@ -304,6 +321,7 @@ export const wijzigTeam = async (teamId, { naam, privacy }, door) => {
   await graph('PATCH', `/teams/${id}`, wijziging)
   leegLijstCache()
   const waarschuwingen = []
+  if (wijziging.displayName) waarschuwingen.push(await werkAanvraagNaamBij(id, wijziging.displayName))
   for (const r of regels) waarschuwingen.push(await log({ teamId: id, teamNaam: wijziging.displayName ?? team.displayName, ...r, door }))
   return { waarschuwingen: waarschuwingen.filter(Boolean) }
 }

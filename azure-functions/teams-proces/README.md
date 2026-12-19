@@ -82,7 +82,7 @@ alleen goedkeuren wat de eigenaar koos.
 
 1. Weigert (400) als de eigenaar niet om verwijderen vroeg (`zs_afsluitwijze`) of de bevestiging niet aanvinkte
    (`zs_bevestigd`). Een verkeerd gezette status kan zo nooit een team met inhoud vernietigen.
-2. Leest de groep en controleert dat de beschrijving de markering `[aanvraag:<guid>]` van deze aanvraag draagt;
+2. Leest de groep en controleert dat de extensie `nl.teamsaanvragen.aanvraag` op de groep, of anders de markering `[aanvraag:<guid>]` in de beschrijving, bij deze aanvraag hoort;
    anders weigert hij.
 3. Verwijdert de Microsoft 365-groep met `DELETE /groups/{id}`: team, gesprekken, SharePoint-site en mailbox. Een
    beheerder kan de groep nog **30 dagen** herstellen (Entra-beheercentrum → *Groepen* → *Verwijderde groepen*).
@@ -276,6 +276,9 @@ gebruik bij voorkeur een service principal (application user in de omgeving) in 
 ```
 @{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), decodeUriComponent('%0A%0A'), '[Achtergrondproces] ', body('Team_aanmaken')?['output']?['samenvatting'])}
 ```
+
+**Herkenning van het team.** Tijdens het aanmaken staat `[aanvraag:<guid>]` in de beschrijving. Als laatste stap legt de
+Function de GUID vast in een open extensie op de groep en haalt ze de markering uit de beschrijving, zodat gebruikers die niet zien.
 
 **Opnieuw proberen.** Statussen gaan in het portaal alleen vooruit, dus na een mislukking blijft de aanvraag op
 *Goedgekeurd* (of *Vrijgeven*) staan met de reden in de notitie. Los de oorzaak op en kies in de Logic App bij de

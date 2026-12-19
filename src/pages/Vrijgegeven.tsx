@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { useSjablonen } from '../sjablonen'
 import { AFDELINGEN, label } from '../data/options'
-import { formatDatum, useAanvragen } from '../hooks'
+import { datumUitNotitie, formatDatum, useAanvragen } from '../hooks'
+import type { Aanvraag } from '../types'
 
 /**
  * Vrijgegeven, gearchiveerde en verwijderde teams. Ze staan niet meer op het bord; afsluitverzoeken staan op het bord
@@ -14,12 +15,23 @@ const WEERGAVE = {
   gearchiveerd: { titel: 'Gearchiveerde teams', uitleg: 'Teams die op verzoek van een eigenaar zijn gearchiveerd. Ze zijn nog te lezen, maar niet meer te wijzigen.', leeg: 'gearchiveerde' },
   verwijderd: { titel: 'Verwijderde teams', uitleg: 'Teams die op verzoek van een eigenaar zijn verwijderd. Een beheerder kan ze tot 30 dagen na verwijderen nog herstellen.', leeg: 'verwijderde' },
 } as const
+type Weergave = keyof typeof WEERGAVE
+
+/** "Vrijgegeven 14 dec 2026 door …". De wijzigingsdatum zegt niets: die verandert bij elke latere aanpassing. */
+function statusRegel(a: Aanvraag, status: Weergave): string {
+  const [woord, melding] =
+    status === 'vrijgegeven' ? ['Vrijgegeven', 'Vrijgegeven aan'] : status === 'gearchiveerd' ? ['Gearchiveerd', 'Team gearchiveerd'] : ['Verwijderd', 'Team verwijderd']
+  const op = (status === 'vrijgegeven' && a.vrijgegevenOp) || datumUitNotitie(a.beoordelingsnotitie, melding)
+  const door = status === 'vrijgegeven' && a.vrijgegevenDoorNaam ? ` door ${a.vrijgegevenDoorNaam}` : ''
+  return `${woord}${op ? ` ${formatDatum(op)}` : ''}${door}`
+}
+
 export default function Vrijgegeven() {
   const { items, loading, error, refresh } = useAanvragen(false)
   const sj = useSjablonen()
   const [zoek, setZoek] = useState('')
   const [afdeling, setAfdeling] = useState('')
-  const [status, setStatus] = useState<keyof typeof WEERGAVE>('vrijgegeven')
+  const [status, setStatus] = useState<Weergave>('vrijgegeven')
 
   const lijst = useMemo(
     () =>
@@ -80,7 +92,7 @@ export default function Vrijgegeven() {
                   <span>{sj.naam(a.sjabloonId)}</span>
                   <span>{label(AFDELINGEN, a.afdeling)}</span>
                   {a.verantwoordelijke?.naam && <span>Verantwoordelijke {a.verantwoordelijke.naam}</span>}
-                  <span>{status === 'vrijgegeven' ? `Vrijgegeven ${formatDatum(a.vrijgegevenOp ?? a.gewijzigdOp)}${a.vrijgegevenDoorNaam ? ` door ${a.vrijgegevenDoorNaam}` : ''}` : status === 'gearchiveerd' ? `Gearchiveerd ${formatDatum(a.gewijzigdOp)}` : `Verwijderd ${formatDatum(a.gewijzigdOp)}`}</span>
+                  <span>{statusRegel(a, status)}</span>
                   {status === 'gearchiveerd' && a.bewarenTot && <span>Bewaren tot {formatDatum(a.bewarenTot)}</span>}
                 </div>
               </div>

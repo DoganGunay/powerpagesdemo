@@ -62,9 +62,12 @@ export default function TeambeheerDetail() {
   const [laadFout, setLaadFout] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('leden')
 
+  // Graph geeft een verwijderd kanaal soms nog even terug; dat laten we dan weg.
+  const verwijderdeKanalen = useRef(new Set<string>())
   const herlaad = useCallback(async () => {
     try {
-      setTeam(await svc.team(id))
+      const t = await svc.team(id)
+      setTeam({ ...t, kanalen: t.kanalen.filter((k) => !verwijderdeKanalen.current.has(k.id)) })
       setLaadFout(null)
     } catch (e) {
       setLaadFout((e as Error).message)
@@ -129,7 +132,7 @@ export default function TeambeheerDetail() {
       <div className="card" role="tabpanel" id={`paneel-${tab}`} aria-labelledby={`tab-${tab}`}>
         <div className="card-body stack">
           {tab === 'leden' && <Leden team={team} alleenLezen={alleenLezen} actie={actie} />}
-          {tab === 'kanalen' && <Kanalen team={team} alleenLezen={alleenLezen} actie={actie} />}
+          {tab === 'kanalen' && <Kanalen team={team} alleenLezen={alleenLezen} actie={actie} onVerwijderd={(k) => verwijderdeKanalen.current.add(k)} />}
           {tab === 'instellingen' && <Instellingen team={team} alleenLezen={alleenLezen} actie={actie} herlaad={herlaad} />}
           {tab === 'logboek' && <Logboek teamId={team.id} />}
         </div>
@@ -196,7 +199,7 @@ function Leden({ team, alleenLezen, actie }: ActieProps) {
             <span className="avatar sm" aria-hidden="true">{l.naam.slice(0, 2).toUpperCase()}</span>
             <span>
               <strong>{l.naam}</strong>
-              <span className="muted small"> · {l.email}</span>
+              {l.email && <span className="muted small"> · {l.email}</span>}
             </span>
             <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               {l.rol === 'gast' || alleenLezen ? (
@@ -227,7 +230,7 @@ function Leden({ team, alleenLezen, actie }: ActieProps) {
   )
 }
 
-function Kanalen({ team, alleenLezen, actie }: ActieProps) {
+function Kanalen({ team, alleenLezen, actie, onVerwijderd }: ActieProps & { onVerwijderd: (kanaalId: string) => void }) {
   const [naam, setNaam] = useState('')
   const [omschrijving, setOmschrijving] = useState('')
   const [prive, setPrive] = useState(false)
@@ -256,7 +259,11 @@ function Kanalen({ team, alleenLezen, actie }: ActieProps) {
             </span>
             {!alleenLezen && !k.algemeen ? (
               <Bevestigknop label="Verwijderen" vraag={`Kanaal ${k.naam} verwijderen?`} disabled={actie.bezig}
-                onJa={() => actie.voerUit(() => svc.verwijderKanaal(team.id, k.id), `Kanaal ${k.naam} verwijderd`)} />
+                onJa={() => actie.voerUit(async () => {
+                  const r = await svc.verwijderKanaal(team.id, k.id)
+                  onVerwijderd(k.id)
+                  return r
+                }, `Kanaal ${k.naam} verwijderd`)} />
             ) : <span />}
           </div>
         ))}

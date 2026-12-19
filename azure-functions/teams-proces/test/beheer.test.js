@@ -198,11 +198,38 @@ test('naam en privacy in één PATCH, twee logregels', async () => {
     ['GET', new RegExp(`/teams/${TEAM}\\?\\$select=isArchived`), () => [200, { isArchived: false, displayName: 'Oud' }]],
     ['GET', new RegExp(`/teams/${TEAM}\\?\\$select=visibility`), () => [200, { visibility: 'private' }]],
     ['PATCH', new RegExp(`/teams/${TEAM}$`), () => [204]],
+    ['GET', new RegExp(`/groups/${TEAM}\\?`), () => [200, { description: 'Team buiten het portaal' }]],
     ['POST', /zs_teambeheerlogs$/, () => [204]],
   ])
   await beheer.wijzigTeam(TEAM, { naam: '  Nieuw   team ', privacy: 'openbaar' }, DOOR)
   assert.deepEqual(aanroepen.find((a) => a.methode === 'PATCH').body, { displayName: 'Nieuw team', visibility: 'public' })
   assert.deepEqual(aanroepen.filter((a) => /logs$/.test(a.url)).map((a) => a.body.zs_actie), ['Naam gewijzigd', 'Privacy gewijzigd'])
+})
+
+test('nieuwe naam komt ook in de aanvraag', async () => {
+  const aanroepen = nep(teamRoutes([['PATCH', new RegExp(`/teams/${TEAM}$`), () => [204]]]))
+  const r = await beheer.wijzigTeam(TEAM, { naam: 'Nieuwe naam' }, DOOR)
+  assert.deepEqual(r.waarschuwingen, [])
+  assert.deepEqual(aanroepen.find((a) => a.methode === 'PATCH' && /zs_teamsaanvraags/.test(a.url)).body, { zs_naam: 'Nieuwe naam' })
+})
+
+test('eigenaar zonder mailadres in Entra verdwijnt ook uit Mijn teams', async () => {
+  const oud = leden[0].email
+  leden[0].email = null
+  leden[1].roles = ['owner']
+  try {
+    const aanroepen = nep(teamRoutes([
+      ['DELETE', new RegExp(`/teams/${TEAM}/members/M1$`), () => [204]],
+      ['GET', new RegExp(`/users/${U1}`), () => [200, { mail: null, userPrincipalName: 'Anna.Upn@zaans.nl' }]],
+    ]))
+    await beheer.verwijderLid(TEAM, 'M1', DOOR)
+    assert.ok(aanroepen.some((a) => a.methode === 'GET' && /zs_teameigenaars\?.*anna@zaans\.nl/.test(a.url)), 'adres uit de aanvraag')
+    assert.ok(aanroepen.some((a) => a.methode === 'DELETE' && /zs_teameigenaars\(R1\)/.test(a.url)))
+    assert.equal(aanroepen.find((a) => /logs$/.test(a.url)).body.zs_details, 'Anna (anna.upn@zaans.nl)')
+  } finally {
+    leden[0].email = oud
+    leden[1].roles = []
+  }
 })
 
 const kanaalRoutes = (extra = []) => [
