@@ -79,12 +79,9 @@ export default function Home() {
               return (
                 <li className="route" key={key} style={{ '--col': `var(--s-${key})`, '--i': i } as CSSProperties}>
                   <span className="nr" aria-hidden="true">{i + 1}</span>
-                  <span>
-                    <span className="naam">
-                      {s.label}
-                      {s.automatisch && <span className="auto">gaat vanzelf</span>}
-                    </span>
-                    <span className="uitleg">{s.uitleg}</span>
+                  <span className="naam" title={s.uitleg}>
+                    {s.label}
+                    {s.automatisch && <span className="auto">gaat vanzelf</span>}
                   </span>
                 </li>
               )
