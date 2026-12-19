@@ -25,7 +25,9 @@ op het bord maar in de lijst *Vrijgegeven teams*.
 
 Regels voor de status (`STATUS_OVERGANGEN` in `src/data/options.ts`):
 
-- Een aanvraag schuift steeds één stap op en gaat nooit terug. De enige uitzondering is *In behandeling → Nieuwe aanvraag*.
+- Een aanvraag schuift steeds één stap op en gaat nooit terug. Uitzonderingen: *In behandeling → Nieuwe aanvraag*, en
+  *Goedgekeurd → In behandeling* als het aanmaken van het team is mislukt.
+- Goedkeuren kan alleen met een teamnaam, een verantwoordelijke en minimaal twee eigenaren.
 - Afwijzen kan alleen vanuit *In behandeling*. *Afgewezen* en *Vrijgegeven* zijn eindstatussen.
 - *Goedgekeurd → Aangemaakt* en *Vrijgeven → Vrijgegeven* kan een informatiebeheerder niet zelf zetten: dat doet
   alleen de Logic App, zodra het team bestaat of de eigenaren zijn toegevoegd. Zulke kaarten zijn niet te verslepen.

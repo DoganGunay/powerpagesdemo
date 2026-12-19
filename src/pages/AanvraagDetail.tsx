@@ -6,7 +6,7 @@ import { PersoonChip, PersoonKiezer, PersoonZoeker, zelfdePersoon } from '../com
 import { StatusBadge } from '../components/StatusBadge'
 import {
   ACHTERGROND_BEZIG, AFDELINGEN, AFSLUITWIJZE, PROCES_STAPPEN, TEAM_STATUSSEN, THEMAS, afsluitStappen, isAfsluitAfwijzing,
-  isAfsluitStatus, isBewerkbaar, kiesbareStatussen, label, langsteTermijn, statusDef, verwijderreden,
+  aanmakenMislukt, goedkeurFouten, isAfsluitStatus, isBewerkbaar, kiesbareStatussen, label, langsteTermijn, statusDef, verwijderreden,
 } from '../data/options'
 import { aanvraagService } from '../services/aanvraagService'
 import { getCurrentUser, isInformatiebeheerder } from '../services/auth'
@@ -79,13 +79,18 @@ export default function AanvraagDetail() {
   huidig.current = { a, concept }
   const controleerStatus = useCallback(() => {
     aanvraagService.ophalen(id!).then((r) => {
-      if (!r || r.status === status) return
       const { a: oud, concept: c } = huidig.current
-      const notitieGewijzigd = !!c && !!oud && (c.beoordelingsnotitie ?? '') !== (oud.beoordelingsnotitie ?? '')
+      const oudeTekst = oud?.beoordelingsnotitie ?? ''
+      // Mislukt het proces, dan blijft de status gelijk en verandert alleen de toelichting.
+      if (!r || (r.status === status && (r.beoordelingsnotitie ?? '') === oudeTekst)) return
+      const getypt = c?.beoordelingsnotitie ?? ''
+      const notitieGewijzigd = !!c && !!oud && getypt !== oudeTekst
+      // De melding van het achtergrondproces blijft staan; wat er is getypt komt erachter.
+      const eigen = (getypt.startsWith(oudeTekst) ? getypt.slice(oudeTekst.length) : getypt).trim()
       setA(r)
-      setConcept(notitieGewijzigd ? { ...r, beoordelingsnotitie: c!.beoordelingsnotitie } : r)
+      setConcept(notitieGewijzigd ? { ...r, beoordelingsnotitie: [r.beoordelingsnotitie, eigen].filter(Boolean).join('\n\n') } : r)
       setVerantwoordelijke(r.verantwoordelijke ?? null)
-      if (notitieGewijzigd) setMelding({ type: 'ok', tekst: 'De status is bijgewerkt. Je notitie is nog niet opgeslagen.' })
+      if (notitieGewijzigd) setMelding({ type: 'ok', tekst: 'De aanvraag is bijgewerkt. Je notitie is nog niet opgeslagen.' })
     }).catch(() => {})
   }, [id, status])
   useVerversTijdensAanmaken(!!status && ACHTERGROND_BEZIG.includes(status), controleerStatus)
@@ -101,7 +106,10 @@ export default function AanvraagDetail() {
 
   // Vanaf Goedgekeurd liggen de gegevens vast: het team wordt (of is) aangemaakt op basis van deze gegevens.
   const bewerkbaar = isBewerkbaar(a.status)
-  const statusKeuzes = kiesbareStatussen(a.status, a.afsluitwijze)
+  const mislukt = aanmakenMislukt(a)
+  const statusKeuzes = kiesbareStatussen(a.status, a.afsluitwijze, mislukt)
+  const fouten = bewerkbaar && concept.status === 'goedgekeurd' ? goedkeurFouten(concept, sj.vind(concept.sjabloonId)?.voorvoegsel) : []
+  const naamLeeg = bewerkbaar && !concept.naam.trim()
   const set = <K extends keyof Aanvraag>(k: K, v: Aanvraag[K]) => setConcept({ ...concept, [k]: v })
   /** Ander type team: het voorvoegsel van de teamnaam gaat mee (PRJ - Naam wordt KEN - Naam). */
   const kiesSjabloon = (id: string) => {
@@ -122,7 +130,8 @@ export default function AanvraagDetail() {
     try {
       const { status, ...velden } = concept
       if (bewerkbaar) await aanvraagService.bijwerken(a.id, velden)
-      else if (concept.beoordelingsnotitie !== a.beoordelingsnotitie)
+      // Bij een statuswijziging gaat de toelichting daarmee mee.
+      else if (status === a.status && concept.beoordelingsnotitie !== a.beoordelingsnotitie)
         await aanvraagService.bijwerken(a.id, { beoordelingsnotitie: concept.beoordelingsnotitie })
       if (status !== a.status) await aanvraagService.wijzigStatus(a.id, status, concept.beoordelingsnotitie)
       const nieuw = await aanvraagService.ophalen(a.id)
@@ -179,6 +188,7 @@ export default function AanvraagDetail() {
         <div className="field">
           <label htmlFor="d-naam">Naam van het team</label>
           <input id="d-naam" className="input" value={concept.naam} onChange={(e) => set('naam', e.target.value)} />
+          {naamLeeg && <span className="error">Vul een naam in.</span>}
         </div>
         <div className="field">
           <label htmlFor="d-afd">Afdeling</label>
@@ -252,7 +262,13 @@ export default function AanvraagDetail() {
         <div className="card">
           <div className="card-head"><h2>Gegevens aanvraag</h2></div>
           <div className="card-body">
-            {beheerder && !bewerkbaar && (
+            {beheerder && mislukt && (
+              <div className="alert alert-error" style={{ marginBottom: 16 }}>
+                <Icon name="info" />
+                <div><strong>Het aanmaken van het team is mislukt.</strong> Zet de status terug naar In behandeling, controleer de gegevens en keur de aanvraag opnieuw goed.</div>
+              </div>
+            )}
+            {beheerder && !bewerkbaar && !mislukt && (
               <div className="alert alert-info" style={{ marginBottom: 16 }}>
                 <Icon name="info" />
                 <div>Deze aanvraag staat op <strong>{statusDef(a.status).label}</strong>. De gegevens kunnen niet meer worden gewijzigd.</div>
@@ -283,7 +299,8 @@ export default function AanvraagDetail() {
                 {isAfsluitAfwijzing(a.status, concept.status) && !archiefToelichtingOk && (
                   <span className="error small">Voeg aan de toelichting toe waarom het team niet wordt afgesloten. Laat de eerdere notities staan.</span>
                 )}
-                <button className="btn btn-primary" disabled={!gewijzigd || bezig || (bewerkbaar && !verantwoordelijke) || (concept.status === 'afgewezen' && !concept.beoordelingsnotitie?.trim()) || (isAfsluitAfwijzing(a.status, concept.status) && !archiefToelichtingOk)} onClick={opslaan}>
+                {fouten.length > 0 && <span className="error small">Goedkeuren kan nog niet. {fouten.join(' ')}</span>}
+                <button className="btn btn-primary" disabled={!gewijzigd || bezig || naamLeeg || fouten.length > 0 || (bewerkbaar && !verantwoordelijke) || (concept.status === 'afgewezen' && !concept.beoordelingsnotitie?.trim()) || (isAfsluitAfwijzing(a.status, concept.status) && !archiefToelichtingOk)} onClick={opslaan}>
                   {bezig && <span className="spinner" />} Opslaan
                 </button>
                 {gewijzigd && <button className="btn btn-ghost btn-sm" onClick={() => { setConcept(a); setVerantwoordelijke(a.verantwoordelijke) }}>Wijzigingen ongedaan maken</button>}
@@ -295,7 +312,7 @@ export default function AanvraagDetail() {
             <div className="card-head"><h3>Voortgang</h3></div>
             <div className="card-body">
               <Tijdlijn status={a.status} afsluitwijze={a.afsluitwijze} />
-              {a.status === 'goedgekeurd' && <span className="processing"><span className="spinner" /> Team wordt aangemaakt…</span>}
+              {a.status === 'goedgekeurd' && !mislukt && <span className="processing"><span className="spinner" /> Team wordt aangemaakt…</span>}
               {a.status === 'vrijgeven' && <span className="processing"><span className="spinner" /> Eigenaren worden toegevoegd…</span>}
               {a.status === 'archiveren' && <span className="processing"><span className="spinner" /> Team wordt gearchiveerd…</span>}
               {a.status === 'verwijderen' && <span className="processing"><span className="spinner" /> Team wordt verwijderd…</span>}

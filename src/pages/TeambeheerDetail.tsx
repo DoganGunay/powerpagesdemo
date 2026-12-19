@@ -364,6 +364,9 @@ function Instellingen({ team, alleenLezen, actie, herlaad }: ActieProps & { herl
           <label htmlFor="t-naam">Teamnaam</label>
           <input id="t-naam" className="input" value={naam} maxLength={256} disabled={alleenLezen} onChange={(e) => setNaam(e.target.value)} />
         </div>
+        {!team.siteUrl && (
+          <span className="hint">Het adres van de SharePoint-site is nu niet op te halen. Dat kan gebeuren als het adres net is gewijzigd; probeer het later opnieuw.</span>
+        )}
         {team.siteUrl && (
           <>
             <label className="row" style={{ gap: 8 }}>
