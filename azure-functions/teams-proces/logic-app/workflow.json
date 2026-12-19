@@ -165,7 +165,7 @@
                 },
                 "path": "/api/data/v9.1/@{encodeURIComponent(encodeURIComponent('zs_teamsaanvraags'))}(@{encodeURIComponent(encodeURIComponent(triggerBody()?['zs_teamsaanvraagid']))})",
                 "body": {
-                  "zs_beoordelingsnotitie": "@{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(triggerBody()?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] ', 'Achtergrondproces niet bereikbaar of mislukt (', actions('Team_aanmaken')?['status'], '). Kies Resubmit op de run in de Logic App.')}"
+                  "zs_beoordelingsnotitie": "@{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(triggerBody()?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] ', if(empty(json(if(startsWith(string(coalesce(body('Team_aanmaken'), '')), '{'), string(coalesce(body('Team_aanmaken'), '')), '{}'))?['error']), concat('Achtergrondproces niet bereikbaar of mislukt (', actions('Team_aanmaken')?['status'], '). Kies Resubmit op de run in de Logic App.'), concat('Aanmaken van het team is mislukt: ', string(json(if(startsWith(string(coalesce(body('Team_aanmaken'), '')), '{'), string(coalesce(body('Team_aanmaken'), '')), '{}'))?['error']))))}"
                 }
               }
             }
@@ -281,7 +281,7 @@
                 },
                 "path": "/api/data/v9.1/@{encodeURIComponent(encodeURIComponent('zs_teamsaanvraags'))}(@{encodeURIComponent(encodeURIComponent(triggerBody()?['zs_teamsaanvraagid']))})",
                 "body": {
-                  "zs_beoordelingsnotitie": "@{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(triggerBody()?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] ', 'Achtergrondproces niet bereikbaar of mislukt (', actions('Team_vrijgeven')?['status'], '). Kies Resubmit op de run in de Logic App.')}"
+                  "zs_beoordelingsnotitie": "@{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(triggerBody()?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] ', if(empty(json(if(startsWith(string(coalesce(body('Team_vrijgeven'), '')), '{'), string(coalesce(body('Team_vrijgeven'), '')), '{}'))?['error']), concat('Achtergrondproces niet bereikbaar of mislukt (', actions('Team_vrijgeven')?['status'], '). Kies Resubmit op de run in de Logic App.'), concat('Vrijgeven is mislukt: ', string(json(if(startsWith(string(coalesce(body('Team_vrijgeven'), '')), '{'), string(coalesce(body('Team_vrijgeven'), '')), '{}'))?['error']))))}"
                 }
               }
             }
@@ -398,7 +398,7 @@
                 },
                 "path": "/api/data/v9.1/@{encodeURIComponent(encodeURIComponent('zs_teamsaanvraags'))}(@{encodeURIComponent(encodeURIComponent(triggerBody()?['zs_teamsaanvraagid']))})",
                 "body": {
-                  "zs_beoordelingsnotitie": "@{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(triggerBody()?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] ', 'Achtergrondproces niet bereikbaar of mislukt (', actions('Team_archiveren')?['status'], '). Kies Resubmit op de run in de Logic App.')}"
+                  "zs_beoordelingsnotitie": "@{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(triggerBody()?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] ', if(empty(json(if(startsWith(string(coalesce(body('Team_archiveren'), '')), '{'), string(coalesce(body('Team_archiveren'), '')), '{}'))?['error']), concat('Achtergrondproces niet bereikbaar of mislukt (', actions('Team_archiveren')?['status'], '). Kies Resubmit op de run in de Logic App.'), concat('Archiveren is mislukt: ', string(json(if(startsWith(string(coalesce(body('Team_archiveren'), '')), '{'), string(coalesce(body('Team_archiveren'), '')), '{}'))?['error']))))}"
                 }
               }
             }
@@ -514,7 +514,7 @@
                 },
                 "path": "/api/data/v9.1/@{encodeURIComponent(encodeURIComponent('zs_teamsaanvraags'))}(@{encodeURIComponent(encodeURIComponent(triggerBody()?['zs_teamsaanvraagid']))})",
                 "body": {
-                  "zs_beoordelingsnotitie": "@{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(triggerBody()?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] ', 'Achtergrondproces niet bereikbaar of mislukt (', actions('Team_verwijderen')?['status'], '). Kies Resubmit op de run in de Logic App.')}"
+                  "zs_beoordelingsnotitie": "@{concat(coalesce(triggerBody()?['zs_beoordelingsnotitie'], ''), if(empty(coalesce(triggerBody()?['zs_beoordelingsnotitie'], '')), '', decodeUriComponent('%0A%0A')), '[Achtergrondproces ', formatDateTime(utcNow(), 'dd-MM-yyyy HH:mm'), ' UTC] ', if(empty(json(if(startsWith(string(coalesce(body('Team_verwijderen'), '')), '{'), string(coalesce(body('Team_verwijderen'), '')), '{}'))?['error']), concat('Achtergrondproces niet bereikbaar of mislukt (', actions('Team_verwijderen')?['status'], '). Kies Resubmit op de run in de Logic App.'), concat('Verwijderen is mislukt: ', string(json(if(startsWith(string(coalesce(body('Team_verwijderen'), '')), '{'), string(coalesce(body('Team_verwijderen'), '')), '{}'))?['error']))))}"
                 }
               }
             }

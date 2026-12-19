@@ -222,7 +222,27 @@ export const bewarenTot = (vanaf, jaren) => {
 export const kenmerkTekst = (kenmerk) => `Teams-aanvraag ${kenmerk}`
 
 /**
- * Vaste, afgebakende markering met de GUID van de aanvraag. Hieraan herkennen we bij een herhaling ons eigen team;
+ * Open extensie op de Microsoft 365-groep met de GUID van de aanvraag. Na het aanmaken neemt die de rol van de
+ * markering in de beschrijving over, zodat gebruikers in Teams geen technische tekst zien.
+ */
+export const EXTENSIE = 'nl.teamsaanvragen.aanvraag'
+
+/** Hoort deze groep bij de aanvraag? Kijkt naar de extensie ($expand=extensions) en naar de markering in de beschrijving. */
+export const groepHoortBijAanvraag = (groep, aanvraagId) =>
+  aanvraagIdVanGroep(groep) === String(aanvraagId).toLowerCase() || hoortBijAanvraag(groep?.description, aanvraagId)
+
+/** GUID van de aanvraag uit de extensie van de groep, of anders uit de markering in de beschrijving. */
+export const aanvraagIdVanGroep = (groep) => {
+  const id = (groep?.extensions ?? []).find((e) => e.id === EXTENSIE || e.extensionName === EXTENSIE)?.aanvraagId
+  if (GUID.test(String(id ?? ''))) return String(id).toLowerCase()
+  return MARKERING.exec(String(groep?.description ?? ''))?.[1]?.toLowerCase()
+}
+
+export const MARKERING = /\[aanvraag:([0-9a-f-]{36})\]/i
+export const zonderMarkering = (tekst) => String(tekst ?? '').replace(MARKERING, '').trim()
+
+/**
+ * Vaste, afgebakende markering met de GUID van de aanvraag. Hieraan herkennen we tijdens het aanmaken ons eigen team;
  * de GUID is uniek en onveranderlijk, en door de haken matcht TA-1000 nooit op TA-10000.
  */
 export const aanvraagMarkering = (aanvraagId) => `[aanvraag:${String(aanvraagId).toLowerCase()}]`

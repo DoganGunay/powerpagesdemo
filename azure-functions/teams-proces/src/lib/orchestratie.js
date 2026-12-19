@@ -18,6 +18,7 @@ export const ACTIVITEITEN = {
   maakKanaal: 'teams-maakKanaal',
   voegKanaalEigenaarToe: 'teams-voegKanaalEigenaarToe',
   teamGegevens: 'teams-teamGegevens',
+  legAanvraagVast: 'teams-legAanvraagVast',
   archiveerTeam: 'teams-archiveerTeam',
   registreerTeamEigenaren: 'teams-registreerTeamEigenaren',
   bepaalBewaartermijn: 'teams-bepaalBewaartermijn',
@@ -114,6 +115,14 @@ export const maakAanmaakOrchestratie = (retry) =>
 
       zet('Teamlink ophalen')
       const { teamUrl } = yield doe('teamGegevens', teamId)
+
+      // Als laatste stap, zodat een herhaalde poging het team tot hier aan de markering in de beschrijving herkent.
+      zet('Beschrijving opschonen')
+      try {
+        yield doe('legAanvraagVast', { teamId, aanvraagId: aanvraag.aanvraagId })
+      } catch (e) {
+        waarschuwingen.push(`Technische markering staat nog in de teambeschrijving: ${foutTekst(e)}`)
+      }
       zet('Klaar')
       return {
         gelukt: true,

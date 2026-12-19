@@ -54,6 +54,13 @@ export const formatDatum = (iso: string) =>
 export const formatDatumTijd = (iso: string) =>
   new Date(iso).toLocaleString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
+/** Datum van de laatste melding van het achtergrondproces die met `tekst` begint, uit de toelichting; of undefined. */
+export const datumUitNotitie = (notitie: string | undefined, tekst: string): string | undefined => {
+  const meldingen = [...(notitie ?? '').matchAll(/\[Achtergrondproces (\d\d)-(\d\d)-(\d{4}) (\d\d:\d\d) UTC\] ([^\n]*)/g)]
+  const m = meldingen.filter((x) => x[5].startsWith(tekst)).pop()
+  return m && `${m[3]}-${m[2]}-${m[1]}T${m[4]}:00Z`
+}
+
 export const formatRelatief = (iso: string) => {
   const diff = Math.round((Date.now() - new Date(iso).getTime()) / 86400000)
   if (diff <= 0) return 'vandaag'

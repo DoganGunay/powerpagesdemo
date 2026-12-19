@@ -195,9 +195,10 @@ test('aanmaken: team krijgt alleen de informatiebeheerders als eigenaar', () => 
     maakKanaal: ({ kanaal }) => ({ id: `K-${kanaal.naam}` }),
     voegKanaalEigenaarToe: () => true,
     teamGegevens: () => ({ teamId: 'T1', teamUrl: 'https://teams.microsoft.com/l/team/T1' }),
+    legAanvraagVast: () => undefined,
   })
   assert.deepEqual(namen, ['bepaalInformatiebeheerders', 'bepaalEigenaren', 'startTeam', 'timer', 'controleerOperatie', 'timer',
-    'controleerOperatie', 'voegEigenaarToe', 'haalKanalenOp', 'maakKanaal', 'maakKanaal', 'voegKanaalEigenaarToe', 'teamGegevens'])
+    'controleerOperatie', 'voegEigenaarToe', 'haalKanalenOp', 'maakKanaal', 'maakKanaal', 'voegKanaalEigenaarToe', 'teamGegevens', 'legAanvraagVast'])
   const ids = aanroepen.filter((a) => ['startTeam', 'voegEigenaarToe', 'voegKanaalEigenaarToe', 'maakKanaal'].includes(a.kort)).map((a) => a.arg.eigenaar.entraId)
   assert.ok(ids.every((id) => id === IB1 || id === IB2), 'geen aanvrager-eigenaar bij aanmaken')
   assert.equal(uitvoer.gelukt, true)
@@ -222,6 +223,7 @@ test('aanmaken: mislukt kanaal wordt een waarschuwing, geen fout', () => {
     haalKanalenOp: () => [],
     maakKanaal: ({ kanaal }) => { if (kanaal.prive) throw new Error("Activity function 'teams-maakKanaal' failed: Graph 403"); return { id: 'K1' } },
     teamGegevens: () => ({ teamId: 'T1', teamUrl: 'u' }),
+    legAanvraagVast: () => undefined,
   })
   assert.equal(uitvoer.gelukt, true)
   assert.deepEqual(uitvoer.waarschuwingen, ['Informatiebeheerder overgeslagen: X (niet gevonden in Entra ID)', 'Kanaal "Directie" niet aangemaakt: Graph 403'])
@@ -253,6 +255,7 @@ test('vrijgeven: eigenaren naar team en alle privékanalen', () => {
     voegKanaalEigenaarToe: () => true,
     registreerTeamEigenaren: () => ({ aangemaakt: 2, gekoppeld: 0, zonderContact: 1 }),
     teamGegevens: () => ({ teamId: 'x', teamUrl: 'u' }),
+    legAanvraagVast: () => undefined,
   })
   assert.equal(uitvoer.gelukt, true)
   assert.deepEqual(uitvoer.toegevoegd, ['Anna'])
@@ -382,6 +385,7 @@ test('aanmaken: oud resultaat (lijst) van bepaalInformatiebeheerders werkt nog b
     maakKanaal: () => ({ id: 'K1' }),
     voegKanaalEigenaarToe: () => true,
     teamGegevens: () => ({ teamId: 'T1', teamUrl: 'u' }),
+    legAanvraagVast: () => undefined,
   })
   assert.equal(uitvoer.gelukt, true)
 })
@@ -393,6 +397,7 @@ test('vrijgeven: eigenaren vastleggen voor Mijn teams mag mislukken', () => {
     haalKanalenOp: () => [],
     registreerTeamEigenaren: () => { throw new Error("Activity function 'teams-registreerTeamEigenaren' failed: Dataverse 403") },
     teamGegevens: () => ({ teamId: 'x', teamUrl: 'u' }),
+    legAanvraagVast: () => undefined,
   })
   assert.equal(uitvoer.gelukt, true)
   assert.match(uitvoer.waarschuwingen[0], /Mijn teams.*Dataverse 403/)
@@ -571,6 +576,32 @@ test('verwijderTeam verwijdert alleen de groep met de markering van de aanvraag'
 
   nepGraph([['GET', /^\/groups\//, () => [404, { error: { message: 'weg' } }]]])
   assert.deepEqual(await stappen.verwijderTeam({ teamId: TEAM, aanvraagId: ID }), { verwijderd: true, alWeg: true })
+})
+
+test('legAanvraagVast zet de extensie en haalt daarna de markering uit de beschrijving', async () => {
+  const aanroepen = nepGraph([
+    ['GET', new RegExp(`^/groups/${TEAM}/extensions/`), () => [404, { error: { message: 'nf' } }]],
+    ['POST', new RegExp(`^/groups/${TEAM}/extensions$`), () => [201, {}]],
+    ['GET', new RegExp(`^/teams/${TEAM}\\?`), () => [200, { description: `Project (Teams-aanvraag TA-0007) [aanvraag:${ID}]` }]],
+    ['PATCH', new RegExp(`^/teams/${TEAM}$`), () => [204, undefined]],
+  ])
+  await stappen.legAanvraagVast({ teamId: TEAM, aanvraagId: ID })
+  assert.equal(aanroepen.find((a) => a.methode === 'POST').body.aanvraagId, ID)
+  assert.deepEqual(aanroepen.at(-1).body, { description: 'Project (Teams-aanvraag TA-0007)' })
+})
+
+test('verwijderTeam herkent de groep aan de extensie en weigert die van een andere aanvraag', async () => {
+  const groep = (aanvraagId) => ({ id: TEAM, description: 'Schoon', extensions: [{ id: 'nl.teamsaanvragen.aanvraag', aanvraagId }] })
+  const routes = (id) => [
+    ['GET', new RegExp(`^/groups/${TEAM}\\?`), () => [200, groep(id)]],
+    ['GET', new RegExp(`^/teams/${TEAM}\\?`), () => [200, { description: 'Schoon' }]],
+    ['DELETE', new RegExp(`^/groups/${TEAM}$`), () => [204, undefined]],
+  ]
+  nepGraph(routes(ID))
+  assert.deepEqual(await stappen.verwijderTeam({ teamId: TEAM, aanvraagId: ID }), { verwijderd: true })
+  const aanroepen = nepGraph(routes('99999999-0000-0000-0000-000000000000'))
+  await assert.rejects(stappen.verwijderTeam({ teamId: TEAM, aanvraagId: ID }), /verwijderen geweigerd/)
+  assert.ok(!aanroepen.some((a) => a.methode === 'DELETE'))
 })
 
 test('verwijderen: orchestratie meldt resultaat en fouten', () => {
