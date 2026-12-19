@@ -201,7 +201,7 @@ main { padding-block: 32px 64px; }
   .routebalk li { animation: route-in .5s cubic-bezier(.2,.7,.2,1) both; animation-delay: calc(var(--i) * 60ms + 100ms); }
   @keyframes route-in { from { border-top-color: transparent; transform: translateY(4px); } }
 }
-@media (max-width: 760px) { .routebalk ol { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 14px; } }
+@media (max-width: 760px) { .routebalk { display: none; } }
 
 .section-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin: 48px 0 14px; }
 .section-head h2 { margin: 0; }
