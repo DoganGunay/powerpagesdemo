@@ -68,26 +68,22 @@ export default function Home() {
           </div>
         </div>
 
-        <div className="routebord">
-          <div className="routebord-kop">
-            <h2>Zo loopt je aanvraag</h2>
-            <span>{PROCES_STAPPEN.length} stappen</span>
-          </div>
-          <ol>
-            {PROCES_STAPPEN.map((key, i) => {
-              const s = statusDef(key)
-              return (
-                <li className="route" key={key} style={{ '--col': `var(--s-${key})`, '--i': i } as CSSProperties}>
-                  <span className="nr" aria-hidden="true">{i + 1}</span>
-                  <span className="naam" title={s.uitleg}>
-                    {s.label}
-                    {s.automatisch && <span className="auto">gaat vanzelf</span>}
-                  </span>
-                </li>
-              )
-            })}
-          </ol>
-        </div>
+      </section>
+
+      <section className="routebalk" aria-labelledby="routebalk-kop">
+        <h2 id="routebalk-kop">Zo loopt je aanvraag</h2>
+        <ol>
+          {PROCES_STAPPEN.map((key, i) => {
+            const s = statusDef(key)
+            return (
+              <li key={key} title={s.uitleg} style={{ '--col': `var(--s-${key})`, '--i': i } as CSSProperties}>
+                <span className="nr" aria-hidden="true">{i + 1}</span>
+                <span className="naam">{s.label}</span>
+                {s.automatisch && <span className="auto">gaat vanzelf</span>}
+              </li>
+            )
+          })}
+        </ol>
       </section>
 
       {user && (
